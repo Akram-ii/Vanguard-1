@@ -528,8 +528,9 @@ export function AttendancePage() {
                   </Button>
                 </Stack>
                 <Typography variant="caption" color="text.secondary">
-                  Pour une démonstration sur téléphone, configurez APP_PUBLIC_URL avec l’adresse
-                  IP du poste (ex. http://192.168.1.20:5173), puis relancez l’API.
+                  Le lien de scan utilise automatiquement l’adresse IPv4 locale du serveur
+                  (téléphone sur le même réseau Wi-Fi). En cas de plusieurs cartes réseau,
+                  forcez l’adresse avec <code>APP_PUBLIC_URL</code>.
                 </Typography>
               </>
             )}

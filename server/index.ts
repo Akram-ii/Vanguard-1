@@ -1,12 +1,12 @@
 import 'dotenv/config';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { openapi } from './openapi.js';
 import apiRouter from './routes/api.js';
+import { getLanIpv4Addresses } from './network.js';
 import {
   JUSTIFICATIONS_BUCKET,
   RESOURCES_BUCKET,
@@ -88,19 +88,6 @@ if (fs.existsSync(dist)) {
   });
 }
 
-function getLanAddresses(): string[] {
-  const result: string[] = [];
-  const nets = os.networkInterfaces();
-  for (const entries of Object.values(nets)) {
-    for (const entry of entries || []) {
-      if (entry.family === 'IPv4' && !entry.internal) {
-        result.push(entry.address);
-      }
-    }
-  }
-  return result;
-}
-
 ensureStorageBuckets().catch((error) => {
   console.warn(
     `[storage] Vérification des buckets Supabase impossible : ${
@@ -111,7 +98,7 @@ ensureStorageBuckets().catch((error) => {
 
 app.listen(port, '0.0.0.0', () => {
   console.log(`API R2 Pédagogie : http://localhost:${port}`);
-  const lanIps = getLanAddresses();
+  const lanIps = getLanIpv4Addresses();
   if (lanIps.length) {
     console.log(`Accès réseau local (Vite) : ${lanIps.map((ip) => `http://${ip}:5173`).join(' | ')}`);
   }

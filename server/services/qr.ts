@@ -3,6 +3,7 @@ import type { AuthUser } from '../auth.js';
 import type { Presence, PresenceValidation, Session } from '../../shared/types.js';
 import { mapPresence, supabase } from '../supabase.js';
 import { HttpError, sessionEnd } from '../utils.js';
+import { buildPublicBaseUrl, getPreferredLanIpv4 } from '../network.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
 import { getQrTtlSeconds, issueSignedToken, verifySignedToken } from './qrToken.js';
@@ -10,7 +11,6 @@ import { getSession } from './sessions.js';
 
 const WINDOW_MINUTES = Number(process.env.QR_SCAN_WINDOW_MINUTES || 15);
 const ENFORCE_WINDOW = process.env.QR_ENFORCE_WINDOW === 'true';
-const PUBLIC_URL = (process.env.APP_PUBLIC_URL || 'http://localhost:5173').replace(/\/$/, '');
 
 function assertScanWindow(session: Session): void {
   // En mode démonstration (par défaut), le QR peut être affiché et scanné à
@@ -60,15 +60,11 @@ export async function issueQrToken(
   assertPublished(session);
   assertScanWindow(session);
   const { token, payload } = issueSignedToken(sessionId);
-  const configuredPublic = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '');
-  const useRequestOrigin =
-    requestOrigin &&
-    (!configuredPublic ||
-      configuredPublic.includes('localhost') ||
-      configuredPublic.includes('127.0.0.1'));
-  const baseUrl = useRequestOrigin
-    ? requestOrigin.replace(/\/$/, '')
-    : configuredPublic || PUBLIC_URL;
+  const baseUrl = buildPublicBaseUrl({
+    configured: process.env.APP_PUBLIC_URL,
+    requestOrigin,
+    lanIp: getPreferredLanIpv4(),
+  });
   const scanUrl = `${baseUrl}/scan?token=${encodeURIComponent(token)}`;
   const dataUrl = await QRCode.toDataURL(scanUrl, {
     width: 360,

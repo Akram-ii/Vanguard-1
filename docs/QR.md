@@ -56,7 +56,9 @@ QR_ENFORCE_WINDOW=false   # true en production pour n'autoriser que le créneau
 APP_PUBLIC_URL=http://localhost:5173
 ```
 
-`APP_PUBLIC_URL` doit être l’URL accessible par le téléphone de l’étudiant. Pour une démo locale sur téléphone :
+`APP_PUBLIC_URL` est **optionnelle**. Si elle vaut `localhost` (ou est vide), l’API encode automatiquement l’**IPv4 LAN** du serveur en conservant le port du frontend (`5173` par défaut). Le téléphone doit être sur le même réseau Wi-Fi.
+
+Pour forcer une adresse précise (plusieurs cartes réseau, port différent, domaine) :
 
 ```bash
 APP_PUBLIC_URL=http://192.168.1.20:5173 npm run dev
