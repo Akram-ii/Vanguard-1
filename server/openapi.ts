@@ -7,15 +7,44 @@ const errorResponse = {
   },
 };
 
+const pathId = (name = 'id', description = 'Identifiant de la ressource') => ({
+  name,
+  in: 'path',
+  required: true,
+  description,
+  schema: { type: 'string' },
+});
+
+const jsonResponse = (description: string, schema?: Record<string, unknown>) => ({
+  description,
+  ...(schema
+    ? { content: { 'application/json': { schema } } }
+    : {}),
+});
+
 export const openapi = {
   openapi: '3.0.3',
   info: {
     title: 'API R2 Pédagogie — PUI',
-    version: '0.1.0',
+    version: '0.2.0',
     description:
-      'API du module R2 Pédagogie : emploi du temps, présences et ressources. Les notes restent exclusivement sur PROGRES : aucune route de notes n’est exposée.',
+      'API du module R2 Pédagogie : emploi du temps, présences et ressources. ' +
+      'Les notes restent exclusivement sur PROGRES : aucune route de notes n’est exposée. ' +
+      'Les routes `/mock/*` simulent R13 et PROGRES pour la démonstration.',
   },
   servers: [{ url: '/api' }],
+  tags: [
+    { name: 'Santé', description: 'Disponibilité du service.' },
+    { name: 'Profil', description: 'Utilisateur connecté et catalogue de référence.' },
+    { name: 'Emploi du temps', description: 'Séances, conflits, publication et rattrapages (M1).' },
+    { name: 'Présences', description: 'Appel web, QR tournant et dossiers de présence (M2).' },
+    { name: 'Justificatifs', description: 'Dépôt et instruction des justificatifs (M2 / W2).' },
+    { name: 'Ressources', description: 'Dépôt, versions, téléchargement et RBAC (M3).' },
+    { name: 'Seuils', description: 'Configuration du seuil d’absentéisme par module (P-05).' },
+    { name: 'Exclusions', description: 'Instruction N1 et décision N2 (W3 / P-07).' },
+    { name: 'Audit', description: 'Journal d’audit horodaté.' },
+    { name: 'Mocks', description: 'Simulations R13 / PROGRES et résilience.' },
+  ],
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Supabase JWT' },
@@ -25,7 +54,7 @@ export const openapi = {
         type: 'object',
         properties: {
           error: { type: 'string' },
-          details: { type: 'object' },
+          details: { type: 'object', additionalProperties: true },
         },
       },
       Conflit: {
@@ -34,23 +63,205 @@ export const openapi = {
           type: { type: 'string', enum: ['enseignant', 'salle', 'groupe'] },
           message: { type: 'string' },
           seanceId: { type: 'string' },
+          moduleIntitule: { type: 'string' },
+          salleCode: { type: 'string' },
+          creneau: { $ref: '#/components/schemas/Creneau' },
+        },
+      },
+      Creneau: {
+        type: 'object',
+        required: ['debut', 'fin'],
+        properties: {
+          debut: { type: 'string', example: '08:00' },
+          fin: { type: 'string', example: '09:30' },
         },
       },
       SeanceInput: {
         type: 'object',
-        required: ['moduleId', 'type', 'groupeId', 'enseignantId', 'salleCode', 'jour', 'creneau', 'semestre'],
+        required: [
+          'moduleId',
+          'type',
+          'groupeId',
+          'enseignantId',
+          'salleCode',
+          'jour',
+          'creneau',
+          'semestre',
+        ],
         properties: {
           moduleId: { type: 'string', example: 'M1' },
           type: { type: 'string', enum: ['CM', 'TD', 'TP'] },
           groupeId: { type: 'string', example: 'G1' },
-          enseignantId: { type: 'string' },
+          enseignantId: { type: 'string', example: 'ENS-01' },
           salleCode: { type: 'string', example: 'A101' },
           jour: { type: 'string', example: '2026-12-03' },
-          creneau: {
-            type: 'object',
-            properties: { debut: { type: 'string', example: '08:00' }, fin: { type: 'string', example: '09:30' } },
-          },
+          creneau: { $ref: '#/components/schemas/Creneau' },
           semestre: { type: 'string', example: '2026-S1' },
+        },
+      },
+      Seance: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          moduleId: { type: 'string' },
+          type: { type: 'string', enum: ['CM', 'TD', 'TP'] },
+          groupeId: { type: 'string' },
+          enseignantId: { type: 'string' },
+          salleCode: { type: 'string' },
+          jour: { type: 'string', example: '2026-12-03' },
+          creneau: { $ref: '#/components/schemas/Creneau' },
+          semestre: { type: 'string' },
+          statut: {
+            type: 'string',
+            enum: ['brouillon', 'publiee', 'annulee', 'rattrapage'],
+          },
+          departement: { type: 'string' },
+          faculte: { type: 'string' },
+          moduleIntitule: { type: 'string' },
+          groupeLibelle: { type: 'string' },
+          enseignantNom: { type: 'string' },
+          salleLibelle: { type: 'string' },
+          replacesSeanceId: { type: 'string', nullable: true },
+          appelClosAt: { type: 'string', format: 'date-time', nullable: true },
+          publishedAt: { type: 'string', format: 'date-time', nullable: true },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      AttendanceRecord: {
+        type: 'object',
+        required: ['etudiantId', 'statut'],
+        properties: {
+          etudiantId: { type: 'string' },
+          statut: { type: 'string', enum: ['present', 'absent'] },
+        },
+      },
+      AttendanceInput: {
+        type: 'object',
+        required: ['records'],
+        properties: {
+          records: {
+            type: 'array',
+            minItems: 1,
+            items: { $ref: '#/components/schemas/AttendanceRecord' },
+          },
+        },
+      },
+      JustificationDecision: {
+        type: 'object',
+        required: ['statut'],
+        properties: {
+          statut: { type: 'string', enum: ['accepte', 'refuse'] },
+          motif: { type: 'string', maxLength: 1000 },
+        },
+      },
+      ResourceMetadata: {
+        type: 'object',
+        required: ['moduleId', 'type'],
+        properties: {
+          moduleId: { type: 'string', example: 'M1' },
+          type: {
+            type: 'string',
+            enum: ['cours', 'td', 'annales', 'bibliographie', 'video'],
+          },
+          intitule: { type: 'string', maxLength: 160 },
+          audienceGroupeId: { type: 'string', description: 'Vide = tous les groupes du module.' },
+          commentaire: { type: 'string', maxLength: 500 },
+        },
+      },
+      Resource: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          moduleId: { type: 'string' },
+          type: { type: 'string' },
+          intitule: { type: 'string' },
+          fichierNom: { type: 'string' },
+          taille: { type: 'number' },
+          mimeType: { type: 'string' },
+          audienceGroupeId: { type: 'string', nullable: true },
+          auteurId: { type: 'string' },
+          auteurNom: { type: 'string' },
+          departement: { type: 'string' },
+          faculte: { type: 'string' },
+          version: { type: 'number' },
+          telechargements: { type: 'number' },
+          versions: { type: 'array', items: { type: 'object' } },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      ThresholdInput: {
+        type: 'object',
+        required: ['seuilAbsence'],
+        properties: {
+          seuilAbsence: { type: 'number', minimum: 0.05, maximum: 0.8, example: 0.3 },
+        },
+      },
+      RattrapageProposal: {
+        type: 'object',
+        required: ['jour', 'creneau', 'salleCode', 'motif'],
+        properties: {
+          jour: { type: 'string', example: '2026-12-10' },
+          creneau: { $ref: '#/components/schemas/Creneau' },
+          salleCode: { type: 'string', example: 'B201' },
+          motif: { type: 'string', minLength: 3, maxLength: 500 },
+        },
+      },
+      RattrapageDecision: {
+        type: 'object',
+        required: ['decision'],
+        properties: {
+          decision: { type: 'string', enum: ['confirmee', 'refusee'] },
+          motif: { type: 'string', maxLength: 500 },
+        },
+      },
+      ExclusionProposal: {
+        type: 'object',
+        required: ['etudiantId', 'moduleId', 'groupeId', 'avis'],
+        properties: {
+          etudiantId: { type: 'string' },
+          moduleId: { type: 'string' },
+          groupeId: { type: 'string' },
+          avis: { type: 'string', minLength: 3, maxLength: 1000 },
+        },
+      },
+      ExclusionDecision: {
+        type: 'object',
+        required: ['decision', 'motif'],
+        properties: {
+          decision: { type: 'string', enum: ['confirmee', 'rejetee'] },
+          motif: { type: 'string', minLength: 3, maxLength: 1000 },
+        },
+      },
+      ResilienceUpdate: {
+        type: 'object',
+        properties: {
+          r13Degraded: { type: 'boolean' },
+          progresDegraded: { type: 'boolean' },
+        },
+      },
+      QrToken: {
+        type: 'object',
+        properties: {
+          token: { type: 'string' },
+          expiresAt: { type: 'string', format: 'date-time' },
+          scanUrl: { type: 'string', format: 'uri' },
+          dataUrl: { type: 'string', description: 'Image PNG en data-URL.' },
+          ttlSeconds: { type: 'integer' },
+          windowMinutes: { type: 'integer' },
+        },
+      },
+      QrScanInput: {
+        type: 'object',
+        required: ['token'],
+        properties: { token: { type: 'string', minLength: 20 } },
+      },
+      QrValidation: {
+        type: 'object',
+        required: ['etudiantId', 'decision'],
+        properties: {
+          etudiantId: { type: 'string' },
+          decision: { type: 'string', enum: ['validee', 'refusee'] },
         },
       },
     },
@@ -59,220 +270,668 @@ export const openapi = {
   paths: {
     '/health': {
       get: {
+        tags: ['Santé'],
         summary: 'État du service',
         security: [],
-        responses: { '200': { description: 'OK' } },
+        responses: { '200': jsonResponse('Service disponible') },
       },
     },
+
+    // ----- Profil & catalogue -----
     '/me': {
-      get: { summary: 'Profil et claims de l’utilisateur connecté', responses: { '200': { description: 'OK' } } },
+      get: {
+        tags: ['Profil'],
+        summary: 'Profil et claims de l’utilisateur connecté',
+        responses: { '200': jsonResponse('Profil et claims'), '401': errorResponse },
+      },
     },
     '/catalog': {
-      get: { summary: 'Modules, groupes, enseignants et salles visibles', responses: { '200': { description: 'OK' } } },
+      get: {
+        tags: ['Profil'],
+        summary: 'Modules, groupes, enseignants et salles visibles pour le rôle',
+        responses: { '200': jsonResponse('Catalogue filtré selon le rôle') },
+      },
     },
+
+    // ----- Emploi du temps -----
     '/sessions': {
-      get: { summary: 'Séances visibles par l’utilisateur', responses: { '200': { description: 'OK' } } },
+      get: {
+        tags: ['Emploi du temps'],
+        summary: 'Séances visibles par l’utilisateur',
+        parameters: [
+          {
+            name: 'semestre',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', example: '2026-S1' },
+          },
+        ],
+        responses: { '200': jsonResponse('Liste des séances', { type: 'array', items: { $ref: '#/components/schemas/Seance' } }) },
+      },
       post: {
-        summary: 'Créer une séance (N1)',
+        tags: ['Emploi du temps'],
+        summary: 'Créer une séance en brouillon (N1)',
         requestBody: {
           required: true,
           content: { 'application/json': { schema: { $ref: '#/components/schemas/SeanceInput' } } },
         },
         responses: {
-          '201': { description: 'Séance créée' },
-          '409': { ...errorResponse, description: 'Conflit enseignant, salle ou groupe' },
+          '201': jsonResponse('Séance créée', { $ref: '#/components/schemas/Seance' }),
+          '403': { ...errorResponse, description: 'Rôle ou département non autorisé' },
+          '409': {
+            description: 'Conflit enseignant, salle ou groupe (ou salle en maintenance)',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    error: { type: 'string' },
+                    details: {
+                      type: 'object',
+                      properties: {
+                        conflicts: { type: 'array', items: { $ref: '#/components/schemas/Conflit' } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '422': errorResponse,
+        },
+      },
+    },
+    '/sessions/{id}': {
+      patch: {
+        tags: ['Emploi du temps'],
+        summary: 'Modifier une séance en brouillon (N1)',
+        parameters: [pathId('id', 'Identifiant de la séance')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/SeanceInput' } } },
+        },
+        responses: {
+          '200': jsonResponse('Séance mise à jour', { $ref: '#/components/schemas/Seance' }),
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Séance publiée/verrouillée ou créneau en conflit' },
+          '422': errorResponse,
         },
       },
     },
     '/timetable/publish': {
-      post: { summary: 'Publier et verrouiller les brouillons (N1)', responses: { '200': { description: 'Publié' }, '409': errorResponse } },
+      post: {
+        tags: ['Emploi du temps'],
+        summary: 'Publier et verrouiller les brouillons du département (N1, W1)',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { semestre: { type: 'string', example: '2026-S1' } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('Nombre de séances publiées', {
+            type: 'object',
+            properties: { published: { type: 'integer' } },
+          }),
+          '400': { ...errorResponse, description: 'Aucun brouillon à publier' },
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Conflit ou salle en maintenance' },
+        },
+      },
     },
+    '/rooms/{code}/availability': {
+      get: {
+        tags: ['Emploi du temps'],
+        summary: 'Disponibilité d’une salle (contrôle R13 mock)',
+        parameters: [pathId('code', 'Code de la salle')],
+        responses: {
+          '200': jsonResponse('Disponibilité', {
+            type: 'object',
+            properties: {
+              code: { type: 'string' },
+              disponible: { type: 'boolean' },
+              statut: { type: 'string', enum: ['disponible', 'maintenance'] },
+              source: { type: 'string', example: 'R13-mock' },
+            },
+          }),
+          '404': errorResponse,
+        },
+      },
+    },
+    '/sessions/{id}/rattrapage': {
+      post: {
+        tags: ['Emploi du temps'],
+        summary: 'Signaler une absence / proposer un rattrapage (A2 titulaire ou N1, W4)',
+        parameters: [pathId('id', 'Identifiant de la séance d’origine')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/RattrapageProposal' } } },
+        },
+        responses: {
+          '201': jsonResponse('Proposition enregistrée'),
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Séance non publiée, salle indisponible ou créneau en conflit' },
+          '422': errorResponse,
+        },
+      },
+    },
+    '/rattrapages': {
+      get: {
+        tags: ['Emploi du temps'],
+        summary: 'Lister les demandes de rattrapage / remplacement visibles (W4)',
+        responses: { '200': jsonResponse('Demandes de rattrapage') },
+      },
+    },
+    '/rattrapages/{id}/decision': {
+      post: {
+        tags: ['Emploi du temps'],
+        summary: 'Confirmer ou refuser un rattrapage (N1, W4)',
+        parameters: [pathId('id', 'Identifiant du rattrapage')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/RattrapageDecision' } } },
+        },
+        responses: {
+          '200': jsonResponse('Décision appliquée'),
+          '400': { ...errorResponse, description: 'Séance non reconnue comme rattrapage' },
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Déjà traitée ou créneau en conflit' },
+        },
+      },
+    },
+
+    // ----- Présences & QR -----
     '/sessions/{id}/roster': {
       get: {
-        summary: 'Liste d’appel pré-remplie',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' }, '403': errorResponse },
+        tags: ['Présences'],
+        summary: 'Liste d’appel pré-remplie (A2 titulaire ou responsable)',
+        parameters: [pathId('id', 'Identifiant de la séance')],
+        responses: {
+          '200': jsonResponse('Liste d’appel'),
+          '403': { ...errorResponse, description: 'Réservé aux enseignants et responsables' },
+        },
       },
     },
     '/sessions/{id}/attendance': {
       post: {
-        summary: 'Enregistrer l’appel web (A2)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' }, '403': errorResponse },
+        tags: ['Présences'],
+        summary: 'Enregistrer l’appel web (A2 titulaire, P-01)',
+        parameters: [pathId('id', 'Identifiant de la séance')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/AttendanceInput' } } },
+        },
+        responses: {
+          '200': jsonResponse('Présences enregistrées'),
+          '403': errorResponse,
+          '422': errorResponse,
+        },
       },
     },
     '/sessions/{id}/close': {
       post: {
+        tags: ['Présences'],
         summary: 'Clôturer l’appel et marquer les non pointés absents',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' } },
+        parameters: [pathId('id', 'Identifiant de la séance')],
+        responses: {
+          '200': jsonResponse('Appel clôturé'),
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Demandes QR encore en attente' },
+        },
       },
     },
     '/sessions/{id}/qr/token': {
       get: {
-        summary: 'Générer le QR tournant d’une séance (A2 titulaire)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        tags: ['Présences'],
+        summary: 'Générer le QR tournant d’une séance (A2 titulaire, P-02)',
+        parameters: [pathId('id', 'Identifiant de la séance')],
         responses: {
-          '200': { description: 'Jeton QR, URL de scan et image data-URL' },
-          '409': { ...errorResponse, description: 'Hors fenêtre de scan ou séance non publiée' },
+          '200': jsonResponse('Jeton QR, URL de scan et image data-URL', { $ref: '#/components/schemas/QrToken' }),
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Séance non publiée ou hors fenêtre de scan' },
         },
       },
     },
     '/qr/scan': {
       post: {
+        tags: ['Présences'],
         summary: 'Scanner un QR et créer une demande de présence (A1)',
         requestBody: {
           required: true,
-          content: {
-            'application/json': {
-              schema: {
-                type: 'object',
-                required: ['token'],
-                properties: { token: { type: 'string' } },
-              },
-            },
-          },
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/QrScanInput' } } },
         },
         responses: {
-          '201': { description: 'Demande de présence créée' },
-          '200': { description: 'Rescan idempotent' },
-          '409': { ...errorResponse, description: 'Jeton expiré, séance clôturée ou hors groupe' },
+          '201': jsonResponse('Demande de présence créée'),
+          '200': jsonResponse('Rescan idempotent'),
+          '401': { ...errorResponse, description: 'Jeton invalide ou falsifié' },
+          '403': { ...errorResponse, description: 'Hors groupe ou rôle non étudiant' },
+          '409': { ...errorResponse, description: 'Jeton expiré, appel clôturé ou présence déjà enregistrée' },
         },
       },
     },
     '/sessions/{id}/qr/validate': {
       post: {
+        tags: ['Présences'],
         summary: 'Valider ou refuser une demande QR (A2 titulaire)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        parameters: [pathId('id', 'Identifiant de la séance')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/QrValidation' } } },
+        },
+        responses: {
+          '200': jsonResponse('Décision enregistrée'),
+          '403': errorResponse,
+          '404': { ...errorResponse, description: 'Scan introuvable' },
+          '409': { ...errorResponse, description: 'Scan déjà traité ou appel clôturé' },
+        },
+      },
+    },
+    '/me/absences': {
+      get: {
+        tags: ['Présences'],
+        summary: 'Absences, justificatifs et taux de l’étudiant connecté (A1)',
+        responses: {
+          '200': jsonResponse('Tableau de bord des absences'),
+          '403': { ...errorResponse, description: 'Réservé aux étudiants' },
+        },
+      },
+    },
+
+    // ----- Justificatifs -----
+    '/absences/{presenceId}/justification': {
+      post: {
+        tags: ['Justificatifs'],
+        summary: 'Déposer un justificatif pour une absence (A1, W2)',
+        parameters: [pathId('presenceId', 'Identifiant de la présence')],
         requestBody: {
           required: true,
           content: {
-            'application/json': {
+            'multipart/form-data': {
               schema: {
                 type: 'object',
-                required: ['etudiantId', 'decision'],
+                required: ['fichier'],
                 properties: {
-                  etudiantId: { type: 'string' },
-                  decision: { type: 'string', enum: ['validee', 'refusee'] },
+                  fichier: { type: 'string', format: 'binary', description: 'PDF, JPG ou PNG — 10 Mo max.' },
                 },
               },
             },
           },
         },
-        responses: { '200': { description: 'Décision enregistrée' }, '409': errorResponse },
+        responses: {
+          '201': jsonResponse('Justificatif déposé'),
+          '403': errorResponse,
+          '422': { ...errorResponse, description: 'Fichier manquant ou format/taille invalide' },
+        },
       },
     },
-    '/me/absences': {
-      get: { summary: 'Absences, justificatifs et taux de l’étudiant', responses: { '200': { description: 'OK' } } },
-    },
     '/justifications': {
-      get: { summary: 'File des justificatifs (N1/N2/N3)', responses: { '200': { description: 'OK' } } },
+      get: {
+        tags: ['Justificatifs'],
+        summary: 'File des justificatifs visibles (N1/N2/N3)',
+        parameters: [
+          {
+            name: 'statut',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['en_attente', 'accepte', 'refuse'] },
+          },
+        ],
+        responses: { '200': jsonResponse('Justificatifs'), '403': errorResponse },
+      },
     },
     '/justifications/{id}': {
       patch: {
-        summary: 'Accepter ou refuser un justificatif (N1)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' }, '403': errorResponse },
+        tags: ['Justificatifs'],
+        summary: 'Accepter ou refuser un justificatif (N1, W2)',
+        parameters: [pathId('id', 'Identifiant du justificatif')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/JustificationDecision' } } },
+        },
+        responses: { '200': jsonResponse('Décision enregistrée'), '403': errorResponse },
       },
     },
+    '/justifications/{id}/file': {
+      get: {
+        tags: ['Justificatifs'],
+        summary: 'Télécharger le fichier d’un justificatif (RBAC + URL signée)',
+        parameters: [pathId('id', 'Identifiant du justificatif')],
+        responses: {
+          '302': { description: 'Redirection vers une URL signée Supabase Storage' },
+          '403': { ...errorResponse, description: 'Accès au justificatif non autorisé' },
+          '404': { ...errorResponse, description: 'Fichier absent du bucket' },
+        },
+      },
+    },
+
+    // ----- Ressources -----
     '/resources': {
       get: {
-        summary: 'Ressources d’un module',
-        parameters: [{ name: 'moduleId', in: 'query', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' }, '403': errorResponse },
+        tags: ['Ressources'],
+        summary: 'Lister les ressources d’un module (R-02/R-03)',
+        parameters: [
+          {
+            name: 'moduleId',
+            in: 'query',
+            required: true,
+            schema: { type: 'string', example: 'M1' },
+          },
+        ],
+        responses: {
+          '200': jsonResponse('Ressources visibles', { type: 'array', items: { $ref: '#/components/schemas/Resource' } }),
+          '403': errorResponse,
+          '422': { ...errorResponse, description: 'moduleId manquant' },
+        },
+      },
+      post: {
+        tags: ['Ressources'],
+        summary: 'Déposer une ressource (A2, R-01)',
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                allOf: [
+                  { $ref: '#/components/schemas/ResourceMetadata' },
+                  {
+                    type: 'object',
+                    required: ['fichier'],
+                    properties: { fichier: { type: 'string', format: 'binary', description: '25 Mo max.' } },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        responses: {
+          '201': jsonResponse('Ressource créée', { $ref: '#/components/schemas/Resource' }),
+          '403': errorResponse,
+          '422': { ...errorResponse, description: 'Fichier ou métadonnées invalides' },
+        },
+      },
+    },
+    '/resources/{id}': {
+      get: {
+        tags: ['Ressources'],
+        summary: 'Détail d’une ressource et de ses versions',
+        parameters: [pathId('id', 'Identifiant de la ressource')],
+        responses: {
+          '200': jsonResponse('Détail de la ressource', { $ref: '#/components/schemas/Resource' }),
+          '403': errorResponse,
+          '404': errorResponse,
+        },
+      },
+    },
+    '/resources/{id}/versions': {
+      post: {
+        tags: ['Ressources'],
+        summary: 'Ajouter une version à une ressource (A2, R-04)',
+        parameters: [pathId('id', 'Identifiant de la ressource')],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['fichier'],
+                properties: {
+                  fichier: { type: 'string', format: 'binary', description: '25 Mo max.' },
+                  commentaire: { type: 'string', maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': jsonResponse('Version ajoutée', { $ref: '#/components/schemas/Resource' }),
+          '403': errorResponse,
+          '422': errorResponse,
+        },
       },
     },
     '/resources/{id}/download': {
       get: {
-        summary: 'Téléchargement protégé d’une ressource',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'Fichier' }, '403': errorResponse },
+        tags: ['Ressources'],
+        summary: 'Télécharger une ressource après contrôle RBAC (R-03)',
+        parameters: [
+          pathId('id', 'Identifiant de la ressource'),
+          {
+            name: 'version',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', description: 'Identifiant de version (défaut : dernière).' },
+          },
+        ],
+        responses: {
+          '302': { description: 'Redirection vers une URL signée Supabase Storage' },
+          '403': { ...errorResponse, description: 'Accès refusé (module ou groupe)' },
+          '404': { ...errorResponse, description: 'Ressource, version ou fichier introuvable' },
+        },
       },
     },
-    '/mock/r13/availability': {
-      get: {
-        summary: 'Mock R13 — disponibilité d’une salle',
-        security: [],
-        parameters: [{ name: 'room', in: 'query', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' } },
-      },
-    },
-    '/mock/progres/groupes/{id}/etudiants': {
-      get: {
-        summary: 'Mock PROGRES — étudiants d’un groupe',
-        security: [],
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'OK' } },
-      },
-    },
-    '/mock/progres/absences': {
+
+    // ----- Notifications -----
+    '/notifications/{id}/read': {
       post: {
-        summary: 'Mock PROGRES — transmission idempotente des absences finalisées (P-08)',
-        security: [],
-        responses: { '201': { description: 'Transmis' }, '200': { description: 'Déjà transmis (idempotent)' }, '503': errorResponse },
+        tags: ['Profil'],
+        summary: 'Marquer une notification comme lue',
+        parameters: [pathId('id', 'Identifiant de la notification')],
+        responses: {
+          '200': jsonResponse('Notification marquée comme lue'),
+          '404': { ...errorResponse, description: 'Notification introuvable pour cet utilisateur' },
+        },
       },
     },
+
+    // ----- Seuils -----
     '/modules/{id}/threshold': {
       patch: {
+        tags: ['Seuils'],
         summary: 'Configurer le seuil d’absentéisme d’un module (N1, P-05)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'Module mis à jour' }, '403': errorResponse },
+        parameters: [pathId('id', 'Identifiant du module')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/ThresholdInput' } } },
+        },
+        responses: {
+          '200': jsonResponse('Module mis à jour'),
+          '403': errorResponse,
+          '422': errorResponse,
+        },
       },
     },
-    '/sessions/{id}/rattrapage': {
-      post: {
-        summary: 'Signaler absence / proposer un rattrapage (A2/N1, W4)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '201': { description: 'Proposition enregistrée' }, '409': errorResponse },
-      },
-    },
-    '/rattrapages': {
-      get: {
-        summary: 'Lister les demandes de rattrapage / remplacement (W4)',
-        responses: { '200': { description: 'OK' } },
-      },
-    },
-    '/rattrapages/{id}/decision': {
-      post: {
-        summary: 'Confirmer ou refuser un rattrapage (N1, W4)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'Décision appliquée' }, '409': errorResponse },
-      },
-    },
+
+    // ----- Rapports & exclusions -----
     '/groups/{id}/attendance-report': {
       get: {
+        tags: ['Présences'],
         summary: 'Rapport d’assiduité par groupe (JSON ou CSV, P-06)',
         parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-          { name: 'moduleId', in: 'query', required: false, schema: { type: 'string' } },
-          { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['json', 'csv'] } },
+          pathId('id', 'Identifiant du groupe'),
+          {
+            name: 'moduleId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+          },
+          {
+            name: 'format',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['json', 'csv'], default: 'json' },
+          },
         ],
-        responses: { '200': { description: 'Rapport' }, '403': errorResponse },
+        responses: {
+          '200': {
+            description: 'Rapport JSON ou CSV',
+            content: {
+              'application/json': { schema: { type: 'object' } },
+              'text/csv': { schema: { type: 'string' } },
+            },
+          },
+          '403': errorResponse,
+        },
       },
     },
     '/exclusions': {
-      get: { summary: 'Candidats et dossiers d’exclusion (N1/N2/N3, W3)', responses: { '200': { description: 'OK' } } },
-      post: { summary: 'Instruire une proposition d’exclusion (N1, W3)', responses: { '201': { description: 'Proposée' }, '409': errorResponse } },
+      get: {
+        tags: ['Exclusions'],
+        summary: 'Candidats et dossiers d’exclusion (N1/N2/N3, W3)',
+        responses: { '200': jsonResponse('Dossiers d’exclusion'), '403': errorResponse },
+      },
+      post: {
+        tags: ['Exclusions'],
+        summary: 'Instruire une proposition d’exclusion (N1, W3)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/ExclusionProposal' } } },
+        },
+        responses: {
+          '201': jsonResponse('Proposition créée'),
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Dossier déjà existant' },
+          '422': errorResponse,
+        },
+      },
     },
     '/exclusions/{id}': {
       patch: {
+        tags: ['Exclusions'],
         summary: 'Confirmer ou rejeter une exclusion avec QR et transmission PROGRES (N2, W3)',
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { '200': { description: 'Décision enregistrée' }, '403': errorResponse },
+        parameters: [pathId('id', 'Identifiant du dossier d’exclusion')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/ExclusionDecision' } } },
+        },
+        responses: {
+          '200': jsonResponse('Décision enregistrée'),
+          '403': errorResponse,
+          '422': errorResponse,
+        },
       },
     },
     '/progres/transmit-absences': {
       post: {
+        tags: ['Exclusions'],
         summary: 'Transmission idempotente des absences finalisées vers PROGRES (N1/N2, P-08)',
-        responses: { '200': { description: 'Résultat de transmission' } },
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  caseId: { type: 'string' },
+                  groupId: { type: 'string' },
+                  moduleId: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': jsonResponse('Résultat de transmission'),
+          '403': errorResponse,
+        },
       },
     },
+
+    // ----- Audit -----
     '/audit-logs': {
-      get: { summary: 'Journal d’audit horodaté (N1/N2/N3)', responses: { '200': { description: 'OK' } } },
+      get: {
+        tags: ['Audit'],
+        summary: 'Journal d’audit horodaté (N1/N2/N3)',
+        parameters: [
+          { name: 'entite', in: 'query', required: false, schema: { type: 'string' } },
+          { name: 'entiteId', in: 'query', required: false, schema: { type: 'string' } },
+          { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 500 } },
+        ],
+        responses: { '200': jsonResponse('Entrées d’audit'), '403': errorResponse },
+      },
+    },
+
+    // ----- Mocks -----
+    '/mock/r13/availability': {
+      get: {
+        tags: ['Mocks'],
+        summary: 'Mock R13 — disponibilité d’une salle',
+        security: [],
+        parameters: [
+          { name: 'room', in: 'query', required: true, schema: { type: 'string', example: 'MAINT-1' } },
+        ],
+        responses: {
+          '200': jsonResponse('Disponibilité simulée'),
+          '422': { ...errorResponse, description: 'Salle manquante' },
+          '503': { ...errorResponse, description: 'R13 en mode dégradé' },
+        },
+      },
+    },
+    '/mock/r13/rooms': {
+      get: {
+        tags: ['Mocks'],
+        summary: 'Mock R13 — inventaire des salles',
+        security: [],
+        responses: { '200': jsonResponse('Salles') },
+      },
+    },
+    '/mock/progres/groupes/{id}/etudiants': {
+      get: {
+        tags: ['Mocks'],
+        summary: 'Mock PROGRES — étudiants d’un groupe',
+        security: [],
+        parameters: [pathId('id', 'Identifiant du groupe')],
+        responses: { '200': jsonResponse('Étudiants du groupe'), '404': errorResponse },
+      },
+    },
+    '/mock/progres/absences': {
+      post: {
+        tags: ['Mocks'],
+        summary: 'Mock PROGRES — transmission idempotente des absences finalisées (P-08)',
+        security: [],
+        parameters: [
+          {
+            name: 'Idempotency-Key',
+            in: 'header',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: false,
+          content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
+        },
+        responses: {
+          '201': jsonResponse('Transmis'),
+          '200': jsonResponse('Déjà transmis (idempotent)'),
+          '422': { ...errorResponse, description: 'Clé d’idempotence manquante' },
+          '503': { ...errorResponse, description: 'PROGRES en mode dégradé' },
+        },
+      },
     },
     '/mock/resilience': {
-      get: { summary: 'État des modes dégradés R13/PROGRES', security: [], responses: { '200': { description: 'OK' } } },
-      post: { summary: 'Basculer le mode dégradé R13/PROGRES (N1/N2/N3)', responses: { '200': { description: 'OK' } } },
+      get: {
+        tags: ['Mocks'],
+        summary: 'État des modes dégradés R13/PROGRES',
+        responses: { '200': jsonResponse('État de résilience') },
+      },
+      post: {
+        tags: ['Mocks'],
+        summary: 'Basculer le mode dégradé R13/PROGRES (N1/N2/N3)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/ResilienceUpdate' } } },
+        },
+        responses: {
+          '200': jsonResponse('État mis à jour'),
+          '403': { ...errorResponse, description: 'Réservé aux responsables' },
+          '422': errorResponse,
+        },
+      },
     },
   },
 };

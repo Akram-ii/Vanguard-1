@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
@@ -7,6 +6,14 @@ import { z } from 'zod';
 import type { AuthUser } from '../auth.js';
 import { requireAuth } from '../auth.js';
 import type { Group, Module, Room, UserProfile } from '../../shared/types.js';
+import { asyncHandler, HttpError } from '../utils.js';
+import {
+  JUSTIFICATIONS_BUCKET,
+  bucketForObjectPath,
+  createSignedUrl,
+  removeObject,
+  uploadObject,
+} from '../storage.js';
 import {
   mapGroup,
   mapModule,
@@ -29,7 +36,6 @@ import {
   resourceMetadataSchema,
   sessionInputSchema,
 } from '../schemas.js';
-import { asyncHandler, HttpError, safeJoin } from '../utils.js';
 import {
   closeAttendance,
   decideJustification,
@@ -63,7 +69,6 @@ import {
   getResourceDetail,
   getResourceForDownload,
   listResources,
-  UPLOAD_ROOT,
   validateUpload,
 } from '../services/resources.js';
 import {
@@ -457,17 +462,20 @@ router.post(
       throw new HttpError(422, 'Justificatif accepté : PDF, JPG ou PNG, 10 Mo maximum.');
     }
     const ext = path.extname(file.originalname).toLowerCase() || '.bin';
-    const relativeDir = `justifications/${req.user!.uid}`;
-    const directory = safeJoin(UPLOAD_ROOT, relativeDir);
-    await fs.mkdir(directory, { recursive: true });
-    const filename = `${randomUUID()}${ext}`;
-    await fs.writeFile(path.join(directory, filename), file.buffer);
-    const justification = await submitJustification({
-      presenceId: String(req.params.presenceId),
-      actor: req.user as AuthUser,
-      fichier: `${relativeDir}/${filename}`,
-      fichierNom: file.originalname,
-    });
+    const objectPath = `justifications/${req.user!.uid}/${randomUUID()}${ext}`;
+    await uploadObject(JUSTIFICATIONS_BUCKET, objectPath, file.buffer, file.mimetype);
+    let justification;
+    try {
+      justification = await submitJustification({
+        presenceId: String(req.params.presenceId),
+        actor: req.user as AuthUser,
+        fichier: objectPath,
+        fichierNom: file.originalname,
+      });
+    } catch (error) {
+      await removeObject(JUSTIFICATIONS_BUCKET, objectPath);
+      throw error;
+    }
     res.status(201).json(justification);
   }),
 );
@@ -509,9 +517,12 @@ router.get(
       (user.role === 'A2' && user.uid === justification.enseignantId) ||
       (user.role === 'A1' && user.uid === justification.etudiantId);
     if (!allowed) throw new HttpError(403, 'Accès au justificatif non autorisé.');
-    const absolutePath = safeJoin(UPLOAD_ROOT, justification.fichier);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.download(absolutePath, justification.fichierNom);
+    const signedUrl = await createSignedUrl(
+      bucketForObjectPath(justification.fichier),
+      justification.fichier,
+      justification.fichierNom,
+    );
+    res.redirect(302, signedUrl);
   }),
 );
 
@@ -572,13 +583,12 @@ router.get(
   '/resources/:id/download',
   asyncHandler(async (req, res) => {
     const versionId = req.query.version ? String(req.query.version) : undefined;
-    const { resource, version, absolutePath } = await getResourceForDownload(
+    const { signedUrl } = await getResourceForDownload(
       String(req.params.id),
       req.user as AuthUser,
       versionId,
     );
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.download(absolutePath, `${resource.intitule}-v${version.version}${path.extname(version.fichierNom)}`);
+    res.redirect(302, signedUrl);
   }),
 );
 

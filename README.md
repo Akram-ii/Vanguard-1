@@ -8,7 +8,7 @@ Prototype de hackathon (48 h) pour le module **R2 Pédagogie** du Portail Univer
 
 ## 1. Démarrage local en une commande
 
-Prérequis : **Node.js ≥ 22**, npm, un projet **Supabase** avec les migrations SQL (`supabase/migrations/0001_initial_r2_pedagogie_schema.sql`, `0002_realtime_all_tables.sql`, `0003_fix_rls_policies.sql`) appliquées.
+Prérequis : **Node.js ≥ 22**, npm, un projet **Supabase** avec les migrations SQL (`supabase/migrations/0001_initial_r2_pedagogie_schema.sql`, `0002_realtime_all_tables.sql`, `0003_fix_rls_policies.sql`, `0004_storage_buckets.sql`) appliquées.
 
 1. Configurer `.env` à partir de `.env.example` (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`).
 2. Installer, injecter les données de démo et lancer :
@@ -20,6 +20,8 @@ npm run dev
 ```
 
 Ouvrir : **http://localhost:5173**
+
+Les buckets Supabase Storage privés `ressources` et `justifications` sont créés automatiquement par la migration `0004_storage_buckets.sql` ou par `npm run seed`. Aucun fichier n’est écrit sur le disque du serveur.
 
 Documentation OpenAPI / Swagger UI : **http://localhost:4000/api/docs** (JSON : `http://localhost:4000/api/openapi.json`)
 
@@ -43,7 +45,9 @@ Commandes utiles :
 npm run dev          # API Express (4000) + Frontend Vite (5173)
 npm run seed         # Injecte / met à jour les données dans Supabase
 npm run seed:reset   # Réinitialise les données de démo Supabase
+npm run storage:migrate # Envoie les anciens fichiers de server/uploads vers Supabase Storage
 npm run typecheck    # Vérification TypeScript
+npm test             # Tests de fumée (conflits, RBAC, jetons QR, chemins Storage)
 npm run build        # Build Vite dans dist/
 npm run start        # Serveur de production Express + dist/
 ```
@@ -59,8 +63,8 @@ npm run start        # Serveur de production Express + dist/
 | Auth & Claims | Supabase Auth (`app_metadata`) | Rôle (`A1`..`N3`), département, faculté, `groupeIds`, `moduleIds` |
 | Base de données | Supabase PostgreSQL + RLS | Schéma relationnel normalisé, index composites, policies RLS |
 | API métier | Express + Supabase Secret Key | Conflits, publication, RBAC, seuils, QR, rattrapages, exclusions, fichiers |
-| Fichiers | Disque serveur (`server/uploads`) | Hors racine web, servis uniquement après contrôle RBAC |
-| Docs API | OpenAPI 3.0 + Swagger UI | `/api/docs` |
+| Fichiers | Supabase Storage (buckets privés `ressources` / `justifications`) | URL signées courtes après contrôle RBAC serveur |
+| Docs API | OpenAPI 3.0 + Swagger UI | `/api/docs` — 41 routes documentées |
 
 ---
 

@@ -7,7 +7,11 @@ import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { openapi } from './openapi.js';
 import apiRouter from './routes/api.js';
-import { UPLOAD_ROOT } from './services/resources.js';
+import {
+  JUSTIFICATIONS_BUCKET,
+  RESOURCES_BUCKET,
+  ensureStorageBuckets,
+} from './storage.js';
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
@@ -97,6 +101,14 @@ function getLanAddresses(): string[] {
   return result;
 }
 
+ensureStorageBuckets().catch((error) => {
+  console.warn(
+    `[storage] Vérification des buckets Supabase impossible : ${
+      error instanceof Error ? error.message : String(error)
+    }`,
+  );
+});
+
 app.listen(port, '0.0.0.0', () => {
   console.log(`API R2 Pédagogie : http://localhost:${port}`);
   const lanIps = getLanAddresses();
@@ -104,7 +116,7 @@ app.listen(port, '0.0.0.0', () => {
     console.log(`Accès réseau local (Vite) : ${lanIps.map((ip) => `http://${ip}:5173`).join(' | ')}`);
   }
   console.log(`Swagger : http://localhost:${port}/api/docs`);
-  console.log(`Uploads : ${UPLOAD_ROOT}`);
+  console.log(`Stockage : Supabase Storage (${RESOURCES_BUCKET}, ${JUSTIFICATIONS_BUCKET})`);
   if (
     process.env.SUPABASE_URL &&
     process.env.VITE_SUPABASE_URL &&

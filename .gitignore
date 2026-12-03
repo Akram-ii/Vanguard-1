@@ -8,8 +8,5 @@ server/uploads/*
 server/uploads/resources/*
 !server/uploads/resources/.gitkeep
 *.log
-.firebase
-firebase-debug.log
 secrets/
-*firebase-adminsdk*.json
 serviceAccount*.json

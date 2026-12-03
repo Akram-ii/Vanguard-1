@@ -1,4 +1,3 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import QRCode from 'qrcode';
 import type { AuthUser } from '../auth.js';
 import type { Presence, PresenceValidation, Session } from '../../shared/types.js';
@@ -7,60 +6,11 @@ import { canRecordAttendance } from '../rbac.js';
 import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
+import { getQrTtlSeconds, issueSignedToken, verifySignedToken } from './qrToken.js';
 import { getSession } from './sessions.js';
 
-const SECRET = process.env.QR_SECRET || 'dev-only-change-me-in-production';
-const TTL_SECONDS = Number(process.env.QR_TOKEN_TTL_SECONDS || 90);
 const WINDOW_MINUTES = Number(process.env.QR_SCAN_WINDOW_MINUTES || 15);
 const PUBLIC_URL = (process.env.APP_PUBLIC_URL || 'http://localhost:5173').replace(/\/$/, '');
-
-interface QrPayload {
-  sid: string;
-  iat: number;
-  exp: number;
-  jti: string;
-}
-
-function sign(encoded: string): string {
-  return createHmac('sha256', SECRET).update(encoded).digest('base64url');
-}
-
-function issueSignedToken(sessionId: string): { token: string; payload: QrPayload } {
-  const now = Date.now();
-  const payload: QrPayload = {
-    sid: sessionId,
-    iat: now,
-    exp: now + TTL_SECONDS * 1000,
-    jti: randomUUID(),
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  return { token: `${encoded}.${sign(encoded)}`, payload };
-}
-
-function verifySignedToken(token: string): QrPayload {
-  const [encoded, signature] = token.split('.');
-  if (!encoded || !signature) throw new HttpError(401, 'Jeton QR invalide.');
-  const expected = sign(encoded);
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    throw new HttpError(401, 'Jeton QR invalide.');
-  }
-  let payload: QrPayload;
-  try {
-    payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as QrPayload;
-  } catch {
-    throw new HttpError(401, 'Jeton QR invalide.');
-  }
-  const now = Date.now();
-  if (!payload.sid || !payload.exp || payload.exp < now) {
-    throw new HttpError(409, 'Jeton QR expiré. Scannez le QR affiché par l’enseignant.');
-  }
-  if (payload.iat > now + 60_000) {
-    throw new HttpError(401, 'Jeton QR invalide.');
-  }
-  return payload;
-}
 
 function assertScanWindow(session: Session): void {
   const start = new Date(`${session.jour}T${session.creneau.debut}:00`);
@@ -120,7 +70,7 @@ export async function issueQrToken(
     expiresAt: new Date(payload.exp).toISOString(),
     scanUrl,
     dataUrl,
-    ttlSeconds: TTL_SECONDS,
+    ttlSeconds: getQrTtlSeconds(),
     windowMinutes: WINDOW_MINUTES,
   };
 }

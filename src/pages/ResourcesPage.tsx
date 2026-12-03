@@ -572,8 +572,7 @@ export function ResourcesPage() {
               />
             </Button>
             <Typography variant="caption" color="text.secondary">
-              Le fichier est renommé avec un UUID et écrit dans server/uploads, hors du dossier
-              public.
+              Le fichier est renommé avec un UUID et stocké dans un bucket Supabase Storage privé.
             </Typography>
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setUploadOpen(false)} disabled={submitting}>

@@ -6,6 +6,7 @@ Migrations SQL : `supabase/migrations/`
 - `0001_initial_r2_pedagogie_schema.sql` — tables, contraintes, index, RLS, Realtime initial
 - `0002_realtime_all_tables.sql` — réplication Realtime étendue
 - `0003_fix_rls_policies.sql` — correction de visibilité enseignant (`A2`) sur `ressources` et masquage des brouillons `seances` hors `N1`
+- `0004_storage_buckets.sql` — buckets Supabase Storage privés `ressources` et `justifications`
 
 ## Tables principales
 
@@ -26,3 +27,4 @@ Migrations SQL : `supabase/migrations/`
 - Claims stockés dans `auth.users.raw_app_meta_data` (`role`, `departement`, `faculte`, `groupeIds`, `moduleIds`), lus par les fonctions `private.app_*()` en RLS.
 - Toutes les écritures passent par l’API Express (`SUPABASE_SECRET_KEY`) après validation Zod et contrôle RBAC serveur.
 - Les clients authentifiés sont en lecture seule via RLS (`SELECT` uniquement).
+- Fichiers binaires : colonnes `fichier` = clé d’objet Storage (`resources/<moduleId>/<uuid>.<ext>` ou `justifications/<uid>/<uuid>.<ext>`). Les buckets sont privés, sans policy publique ; l’API Express vérifie le RBAC puis génère une URL signée de courte durée (`SUPABASE_SIGNED_URL_TTL_SECONDS`).

@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AuthUser } from '../auth.js';
 import type { Resource, ResourceType, ResourceVersion } from '../../shared/types.js';
 import { mapResource, mapResourceVersion, supabase } from '../supabase.js';
 import { canManageModule, canReadResource } from '../rbac.js';
-import { HttpError, safeJoin } from '../utils.js';
+import { HttpError } from '../utils.js';
+import {
+  RESOURCES_BUCKET,
+  createSignedUrl,
+  removeObject,
+  uploadObject,
+} from '../storage.js';
 import { writeAudit } from './audit.js';
 import { getGroup, getModule } from './sessions.js';
-
-export const UPLOAD_ROOT = process.env.UPLOAD_DIR
-  ? path.resolve(process.env.UPLOAD_DIR)
-  : path.resolve(process.cwd(), 'server/uploads');
 
 const ALLOWED_EXTENSIONS = new Set([
   '.pdf',
@@ -47,17 +48,12 @@ export function validateUpload(file: Express.Multer.File): void {
 async function storeFile(
   file: Express.Multer.File,
   relativeDirectory: string,
-): Promise<{ relativePath: string; absolutePath: string }> {
+): Promise<string> {
   const ext = path.extname(file.originalname).toLowerCase();
   const filename = `${randomUUID()}${ext}`;
-  const directory = safeJoin(UPLOAD_ROOT, relativeDirectory);
-  await fs.mkdir(directory, { recursive: true });
-  const absolutePath = path.join(directory, filename);
-  await fs.writeFile(absolutePath, file.buffer);
-  return {
-    relativePath: path.join(relativeDirectory, filename).split(path.sep).join('/'),
-    absolutePath,
-  };
+  const objectPath = `${relativeDirectory}/${filename}`;
+  await uploadObject(RESOURCES_BUCKET, objectPath, file.buffer, file.mimetype);
+  return objectPath;
 }
 
 function parseType(type: string): ResourceType {
@@ -86,7 +82,7 @@ export async function createResource(params: {
       throw new HttpError(422, 'Groupe hors du département du module.');
     }
   }
-  const stored = await storeFile(file, `resources/${moduleId}`);
+  const storedPath = await storeFile(file, `resources/${moduleId}`);
   const now = new Date().toISOString();
   const { data: teacher } = await supabase
     .from('users')
@@ -102,7 +98,7 @@ export async function createResource(params: {
     intitule: title,
     type: parseType(type),
     version: 1,
-    fichier: stored.relativePath,
+    fichier: storedPath,
     fichierNom: file.originalname,
     mime: file.mimetype,
     taille: file.size,
@@ -124,7 +120,7 @@ export async function createResource(params: {
     type: resource.type,
     version: 1,
     current_version: 1,
-    fichier: stored.relativePath,
+    fichier: storedPath,
     fichier_nom: file.originalname,
     mime: file.mimetype,
     taille: file.size,
@@ -137,13 +133,16 @@ export async function createResource(params: {
     module_intitule: module.intitule,
     telechargements: 0,
   });
-  if (resError) throw new HttpError(500, resError.message);
+  if (resError) {
+    await removeObject(RESOURCES_BUCKET, storedPath);
+    throw new HttpError(500, resError.message);
+  }
 
   const { error: verError } = await supabase.from('ressource_versions').insert({
     id: 'v1',
     resource_id: resourceId,
     version: 1,
-    fichier: stored.relativePath,
+    fichier: storedPath,
     fichier_nom: file.originalname,
     mime: file.mimetype,
     taille: file.size,
@@ -154,6 +153,7 @@ export async function createResource(params: {
   });
   if (verError) {
     await supabase.from('ressources').delete().eq('id', resourceId);
+    await removeObject(RESOURCES_BUCKET, storedPath);
     throw new HttpError(500, verError.message);
   }
 
@@ -187,7 +187,7 @@ export async function addResourceVersion(params: {
   if (!canManageModule(actor, module)) {
     throw new HttpError(403, 'Vous ne pouvez versionner que les modules que vous enseignez.');
   }
-  const stored = await storeFile(file, `resources/${resource.moduleId}`);
+  const storedPath = await storeFile(file, `resources/${resource.moduleId}`);
   const now = new Date().toISOString();
   const { data: teacher } = await supabase
     .from('users')
@@ -201,7 +201,7 @@ export async function addResourceVersion(params: {
     id: `v${nextVersion}`,
     resource_id: resourceId,
     version: nextVersion,
-    fichier: stored.relativePath,
+    fichier: storedPath,
     fichier_nom: file.originalname,
     mime: file.mimetype,
     taille: file.size,
@@ -210,14 +210,17 @@ export async function addResourceVersion(params: {
     date: now,
     commentaire: commentaire?.trim() || `Version ${nextVersion}`,
   });
-  if (verError) throw new HttpError(500, verError.message);
+  if (verError) {
+    await removeObject(RESOURCES_BUCKET, storedPath);
+    throw new HttpError(500, verError.message);
+  }
 
   const { data: updatedRow, error: updateError } = await supabase
     .from('ressources')
     .update({
       version: nextVersion,
       current_version: nextVersion,
-      fichier: stored.relativePath,
+      fichier: storedPath,
       fichier_nom: file.originalname,
       mime: file.mimetype,
       taille: file.size,
@@ -228,7 +231,15 @@ export async function addResourceVersion(params: {
     .eq('id', resourceId)
     .select('*')
     .single();
-  if (updateError) throw new HttpError(500, updateError.message);
+  if (updateError) {
+    await supabase
+      .from('ressource_versions')
+      .delete()
+      .eq('resource_id', resourceId)
+      .eq('version', nextVersion);
+    await removeObject(RESOURCES_BUCKET, storedPath);
+    throw new HttpError(500, updateError.message);
+  }
 
   await writeAudit({
     actor,
@@ -273,25 +284,22 @@ export async function getResourceForDownload(
   resourceId: string,
   actor: AuthUser,
   versionId?: string,
-): Promise<{ resource: Resource; version: ResourceVersion; absolutePath: string }> {
+): Promise<{ resource: Resource; version: ResourceVersion; signedUrl: string }> {
   const { resource, versions } = await getResourceDetail(resourceId, actor);
   const version = versionId
     ? versions.find((v) => v.id === versionId)
     : versions.find((v) => v.version === resource.currentVersion) || versions[0];
   if (!version) throw new HttpError(404, 'Version introuvable.');
-  const absolutePath = safeJoin(UPLOAD_ROOT, version.fichier);
-  try {
-    await fs.access(absolutePath);
-  } catch {
-    throw new HttpError(404, 'Fichier introuvable sur le disque.');
-  }
+
+  const downloadName = `${resource.intitule}-v${version.version}${path.extname(version.fichierNom)}`;
+  const signedUrl = await createSignedUrl(RESOURCES_BUCKET, version.fichier, downloadName);
 
   await supabase
     .from('ressources')
     .update({ telechargements: (resource.telechargements || 0) + 1 })
     .eq('id', resourceId);
 
-  return { resource, version, absolutePath };
+  return { resource, version, signedUrl };
 }
 
 export async function listResources(moduleId: string, actor: AuthUser): Promise<Resource[]> {

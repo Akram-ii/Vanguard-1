@@ -247,9 +247,9 @@ export function StudentAbsencesPage() {
       </Stack>
 
       <Alert severity="info" sx={{ mt: 4 }}>
-        Le justificatif est stocké sur le disque du serveur, jamais dans un dossier public. Il est
-        téléchargeable uniquement par vous, l’enseignant, le chef de département, le doyen ou le
-        rectorat selon leur périmètre.
+        Le justificatif est stocké dans un bucket Supabase Storage privé, jamais dans un dossier
+        public. Il est téléchargeable uniquement par vous, l’enseignant, le chef de département, le
+        doyen ou le rectorat selon leur périmètre.
       </Alert>
 
       <Dialog open={Boolean(selected)} onClose={() => setSelected(null)} fullWidth maxWidth="sm">

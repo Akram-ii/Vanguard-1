@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type {
   Group,
   Module,
@@ -12,13 +10,19 @@ import type {
   UserProfile,
 } from '../shared/types.js';
 import { supabase } from './supabase.js';
+import {
+  JUSTIFICATIONS_BUCKET,
+  RESOURCES_BUCKET,
+  emptyBucket,
+  ensureStorageBuckets,
+  uploadObject,
+} from './storage.js';
 
 const SEMESTER = '2026-S1';
 const DEMO_PASSWORD = 'Demo123!';
 const DEPT_INFO = 'Département Informatique';
 const DEPT_MATH = 'Département Mathématiques';
 const FACULTY = 'Faculté des Sciences';
-const UPLOAD_ROOT = path.resolve(process.cwd(), 'server/uploads');
 
 function isoDate(date: Date): string {
   const y = date.getFullYear();
@@ -87,6 +91,11 @@ async function ensureAuthUser(
 }
 
 async function clearData(): Promise<void> {
+  await ensureStorageBuckets();
+  await Promise.all([
+    emptyBucket(RESOURCES_BUCKET),
+    emptyBucket(JUSTIFICATIONS_BUCKET),
+  ]);
   const tables: { name: string; col: string }[] = [
     { name: 'audit_logs', col: 'id' },
     { name: 'justificatifs', col: 'id' },
@@ -536,23 +545,28 @@ async function main(): Promise<void> {
     'id',
   );
 
-  const resourcesDir = path.join(UPLOAD_ROOT, 'resources');
-  await fs.mkdir(path.join(resourcesDir, 'M1'), { recursive: true });
-  await fs.mkdir(path.join(resourcesDir, 'M2'), { recursive: true });
-  const algoFile = path.join(resourcesDir, 'M1', 'support-algo.txt');
-  const bddFile = path.join(resourcesDir, 'M2', 'td-bdd-g1.txt');
-  await fs.writeFile(
-    algoFile,
-    'Support de cours — Algorithmique avancée\nComplexité, récurrence, structures de données.\n',
-    'utf8',
+  const algoContent =
+    'Support de cours — Algorithmique avancée\nComplexité, récurrence, structures de données.\n';
+  const bddContent =
+    'TD Bases de données — Groupe G1\nExercices de modélisation et de requêtes SQL.\n';
+  const algoPath = 'resources/M1/support-algo.txt';
+  const bddPath = 'resources/M2/td-bdd-g1.txt';
+
+  await ensureStorageBuckets();
+  await uploadObject(
+    RESOURCES_BUCKET,
+    algoPath,
+    Buffer.from(algoContent, 'utf8'),
+    'text/plain',
   );
-  await fs.writeFile(
-    bddFile,
-    'TD Bases de données — Groupe G1\nExercices de modélisation et de requêtes SQL.\n',
-    'utf8',
+  await uploadObject(
+    RESOURCES_BUCKET,
+    bddPath,
+    Buffer.from(bddContent, 'utf8'),
+    'text/plain',
   );
-  const algoStat = await fs.stat(algoFile);
-  const bddStat = await fs.stat(bddFile);
+  const algoSize = Buffer.byteLength(algoContent, 'utf8');
+  const bddSize = Buffer.byteLength(bddContent, 'utf8');
 
   const algoResource: Resource = {
     id: 'RESS-M1-BIB-1',
@@ -560,10 +574,10 @@ async function main(): Promise<void> {
     intitule: 'Support de cours — Algorithmique',
     type: 'bibliographie',
     version: 1,
-    fichier: 'resources/M1/support-algo.txt',
+    fichier: algoPath,
     fichierNom: 'support-algo.txt',
     mime: 'text/plain',
-    taille: algoStat.size,
+    taille: algoSize,
     auteurId: demoTeacher.uid,
     auteurNom: 'Dr. Karim Haddad',
     date: now,
@@ -580,10 +594,10 @@ async function main(): Promise<void> {
     intitule: 'TD Bases de données — G1',
     type: 'td',
     version: 1,
-    fichier: 'resources/M2/td-bdd-g1.txt',
+    fichier: bddPath,
     fichierNom: 'td-bdd-g1.txt',
     mime: 'text/plain',
-    taille: bddStat.size,
+    taille: bddSize,
     auteurId: demoTeacher2.uid,
     auteurNom: 'Dr. Leila Mansouri',
     date: now,
