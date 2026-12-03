@@ -1,0 +1,114 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "seances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "semestre", "order": "ASCENDING" },
+        { "fieldPath": "groupeId", "order": "ASCENDING" },
+        { "fieldPath": "jour", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "seances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "semestre", "order": "ASCENDING" },
+        { "fieldPath": "enseignantId", "order": "ASCENDING" },
+        { "fieldPath": "jour", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "seances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "semestre", "order": "ASCENDING" },
+        { "fieldPath": "departement", "order": "ASCENDING" },
+        { "fieldPath": "jour", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "seances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "semestre", "order": "ASCENDING" },
+        { "fieldPath": "faculte", "order": "ASCENDING" },
+        { "fieldPath": "jour", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "seances",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "semestre", "order": "ASCENDING" },
+        { "fieldPath": "jour", "order": "ASCENDING" },
+        { "fieldPath": "statut", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "presences",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "etudiantId", "order": "ASCENDING" },
+        { "fieldPath": "moduleId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "presences",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "seanceId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "justificatifs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "departement", "order": "ASCENDING" },
+        { "fieldPath": "statut", "order": "ASCENDING" },
+        { "fieldPath": "submittedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "justificatifs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "etudiantId", "order": "ASCENDING" },
+        { "fieldPath": "submittedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ressources",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "moduleId", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "auditLogs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entite", "order": "ASCENDING" },
+        { "fieldPath": "entiteId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "profil", "order": "ASCENDING" },
+        { "fieldPath": "departement", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

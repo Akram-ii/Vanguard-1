@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
+import Chip from '@mui/material/Chip';
+import CircularProgress from '@mui/material/CircularProgress';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import LinearProgress from '@mui/material/LinearProgress';
+import Snackbar from '@mui/material/Snackbar';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import DownloadIcon from '@mui/icons-material/Download';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import type { AbsenceDashboard, StudentAbsenceView } from '../../shared/types';
+import { apiFetch, downloadWithAuth } from '../api';
+import { PageHeader } from '../components/PageHeader';
+import { StatusChip } from '../components/StatusChip';
+import { formatLongDate } from '../utils/date';
+
+export function StudentAbsencesPage() {
+  const [data, setData] = useState<AbsenceDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<StudentAbsenceView | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await apiFetch<AbsenceDashboard>('/me/absences'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossible de charger les absences.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || !file) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('fichier', file);
+      await apiFetch(`/absences/${selected.presence.id}/justification`, {
+        method: 'POST',
+        body: form,
+      });
+      setSelected(null);
+      setFile(null);
+      setSnackbar({ message: 'Justificatif déposé. Le chef de département doit le valider.', severity: 'success' });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Dépôt impossible.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <Box sx={{ display: 'grid', placeItems: 'center', py: 8 }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Mes absences"
+        subtitle="Taux calculés sur les séances tenues. Un justificatif accepté retire l’absence du taux injustifié."
+      />
+
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {data?.summaries.some((summary) => summary.alerte) && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          Vous dépassez le seuil d’absences injustifiées dans au moins un module. Déposez un
+          justificatif ou contactez votre département.
+        </Alert>
+      )}
+
+      <Typography variant="h2" sx={{ mb: 2 }}>
+        Indicateurs par module
+      </Typography>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(3, minmax(0, 1fr))' },
+          gap: 2,
+          mb: 4,
+        }}
+      >
+        {(data?.summaries || []).map((summary) => (
+          <Card key={summary.moduleId}>
+            <CardContent>
+              <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="flex-start">
+                <Box>
+                  <Typography variant="h3">{summary.moduleIntitule}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {summary.moduleId} · seuil {Math.round(summary.seuil * 100)} %
+                  </Typography>
+                </Box>
+                {summary.alerte ? <Chip label="Seuil dépassé" color="error" size="small" /> : <Chip label="Sous le seuil" color="success" size="small" variant="outlined" />}
+              </Stack>
+              <Typography sx={{ mt: 2, fontSize: '1.8rem', fontWeight: 800 }}>
+                {Math.round(summary.tauxInjustifie * 100)} %
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {summary.absencesInjustifiees} absence(s) injustifiée(s) / {summary.seancesTenues} séance(s)
+              </Typography>
+              <LinearProgress
+                variant="determinate"
+                value={Math.min(100, summary.tauxInjustifie * 100)}
+                color={summary.alerte ? 'error' : 'success'}
+                sx={{ mt: 1.5, height: 8, borderRadius: 4 }}
+              />
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                Taux global : {Math.round(summary.taux * 100)} % ({summary.absences} absence(s), dont{' '}
+                {summary.absencesJustifiees} justifiée(s))
+              </Typography>
+            </CardContent>
+          </Card>
+        ))}
+        {data?.summaries.length === 0 && (
+          <Alert severity="info">Aucun module associé à votre profil.</Alert>
+        )}
+      </Box>
+
+      <Typography variant="h2" sx={{ mb: 2 }}>
+        Absences enregistrées
+      </Typography>
+      <Stack spacing={1.5}>
+        {(data?.absences || []).map((absence) => (
+          <Card key={absence.presence.id}>
+            <CardContent>
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between">
+                <Box>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="h3">{absence.session?.moduleIntitule || absence.presence.moduleId}</Typography>
+                    <StatusChip value="absent" />
+                    {absence.justification && <StatusChip value={absence.justification.statut} />}
+                  </Stack>
+                  <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+                    {absence.session ? `${formatLongDate(absence.session.jour)} · ${absence.session.creneau.debut} – ${absence.session.creneau.fin}` : absence.presence.seanceId}
+                  </Typography>
+                  {absence.justification?.statut === 'refuse' && (
+                    <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+                      Motif du refus : {absence.justification.motif || 'non précisé'}
+                    </Typography>
+                  )}
+                </Box>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  {absence.justification?.statut === 'en_attente' && (
+                    <Typography variant="body2" color="text.secondary">
+                      En attente de validation
+                    </Typography>
+                  )}
+                  {absence.justification && (
+                    <Button
+                      size="small"
+                      startIcon={<DownloadIcon />}
+                      onClick={() =>
+                        void downloadWithAuth(
+                          `/justifications/${absence.justification?.id}/file`,
+                          absence.justification?.fichierNom || 'justificatif',
+                        ).catch((err: Error) => setError(err.message))
+                      }
+                    >
+                      Fichier
+                    </Button>
+                  )}
+                  {(!absence.justification || absence.justification.statut === 'refuse') && (
+                    <Button
+                      variant="contained"
+                      size="small"
+                      startIcon={<UploadFileIcon />}
+                      onClick={() => {
+                        setSelected(absence);
+                        setFile(null);
+                      }}
+                    >
+                      Déposer un justificatif
+                    </Button>
+                  )}
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
+        ))}
+        {data?.absences.length === 0 && (
+          <Alert severity="success">Aucune absence enregistrée pour le moment.</Alert>
+        )}
+      </Stack>
+
+      <Alert severity="info" sx={{ mt: 4 }}>
+        Le justificatif est stocké sur le disque du serveur, jamais dans un dossier public. Il est
+        téléchargeable uniquement par vous, l’enseignant, le chef de département, le doyen ou le
+        rectorat selon leur périmètre.
+      </Alert>
+
+      <Dialog open={Boolean(selected)} onClose={() => setSelected(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Déposer un justificatif</DialogTitle>
+        <DialogContent>
+          <Stack component="form" spacing={2} onSubmit={submit} sx={{ mt: 1 }}>
+            {selected?.session && (
+              <Alert severity="info">
+                {selected.session.moduleIntitule} · {formatLongDate(selected.session.jour)}
+              </Alert>
+            )}
+            <Button variant="outlined" component="label" startIcon={<UploadFileIcon />}>
+              {file ? file.name : 'Choisir un PDF, JPG ou PNG (10 Mo max.)'}
+              <input
+                hidden
+                type="file"
+                accept="application/pdf,image/jpeg,image/png"
+                onChange={(event) => setFile(event.target.files?.[0] || null)}
+              />
+            </Button>
+            <Typography variant="caption" color="text.secondary">
+              Aucun nom n’est saisi : l’identité est celle du compte Firebase connecté.
+            </Typography>
+            {error && <Alert severity="error">{error}</Alert>}
+            <DialogActions sx={{ px: 0 }}>
+              <Button onClick={() => setSelected(null)} disabled={submitting}>
+                Annuler
+              </Button>
+              <Button type="submit" variant="contained" disabled={!file || submitting}>
+                {submitting ? 'Dépôt…' : 'Déposer'}
+              </Button>
+            </DialogActions>
+          </Stack>
+        </DialogContent>
+      </Dialog>
+
+      <Snackbar
+        open={Boolean(snackbar)}
+        autoHideDuration={6000}
+        onClose={() => setSnackbar(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        {snackbar ? (
+          <Alert severity={snackbar.severity} onClose={() => setSnackbar(null)} variant="filled">
+            {snackbar.message}
+          </Alert>
+        ) : undefined}
+      </Snackbar>
+    </>
+  );
+}

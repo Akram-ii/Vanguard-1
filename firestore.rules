@@ -1,0 +1,119 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function role() { return request.auth.token.role; }
+    function dept() { return request.auth.token.departement; }
+    function fac() { return request.auth.token.faculte; }
+    function groups() { return request.auth.token.groupeIds; }
+    function modules() { return request.auth.token.moduleIds; }
+    function isGlobalReader() { return role() == 'N3' || role() == 'A3'; }
+    function canReadScoped(data) {
+      return signedIn() && (
+        isGlobalReader() ||
+        (role() == 'N1' && data.departement == dept()) ||
+        (role() == 'N2' && data.faculte == fac())
+      );
+    }
+    function canReadResource(data) {
+      return signedIn() && (
+        role() == 'N3' ||
+        (role() == 'N1' && data.departement == dept()) ||
+        (role() == 'N2' && data.faculte == fac()) ||
+        ((role() == 'A1' || role() == 'A2') && data.moduleId in modules() &&
+          (!('audienceGroupeId' in data) || data.audienceGroupeId == null ||
+            data.audienceGroupeId in groups()))
+      );
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (
+        request.auth.uid == uid ||
+        (role() == 'N1' && resource.data.departement == dept()) ||
+        (role() == 'N2' && resource.data.faculte == fac()) ||
+        role() == 'N3'
+      );
+      allow write: if false;
+
+      match /notifications/{notificationId} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow write: if false;
+      }
+    }
+
+    match /groupes/{groupeId} {
+      allow read: if signedIn() && (
+        isGlobalReader() ||
+        (role() == 'N1' && resource.data.departement == dept()) ||
+        (role() == 'N2' && resource.data.faculte == fac()) ||
+        (role() == 'A1' && groupeId in groups())
+      );
+      allow write: if false;
+    }
+
+    match /modules/{moduleId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /salles/{salleCode} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /seances/{seanceId} {
+      allow read: if signedIn() && (
+        isGlobalReader() ||
+        (role() == 'N1' && resource.data.departement == dept()) ||
+        (role() == 'N2' && resource.data.faculte == fac()) ||
+        (role() == 'A2' && resource.data.enseignantId == request.auth.uid) ||
+        (role() == 'A1' && resource.data.groupeId in groups())
+      );
+      allow write: if false;
+    }
+
+    match /presences/{presenceId} {
+      allow read: if signedIn() && (
+        role() == 'N3' ||
+        (role() == 'N1' && resource.data.departement == dept()) ||
+        (role() == 'N2' && resource.data.faculte == fac()) ||
+        (role() == 'A2' && resource.data.enseignantId == request.auth.uid) ||
+        (role() == 'A1' && resource.data.etudiantId == request.auth.uid)
+      );
+      allow write: if false;
+    }
+
+    match /justificatifs/{justificationId} {
+      allow read: if signedIn() && (
+        role() == 'N3' ||
+        (role() == 'N1' && resource.data.departement == dept()) ||
+        (role() == 'N2' && resource.data.faculte == fac()) ||
+        (role() == 'A2' && resource.data.enseignantId == request.auth.uid) ||
+        (role() == 'A1' && resource.data.etudiantId == request.auth.uid)
+      );
+      allow write: if false;
+    }
+
+    match /ressources/{resourceId} {
+      allow read: if canReadResource(resource.data);
+      allow write: if false;
+
+      match /versions/{versionId} {
+        allow read: if signedIn() && canReadResource(
+          get(/databases/$(database)/documents/ressources/$(resourceId)).data
+        );
+        allow write: if false;
+      }
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if signedIn() && (
+        role() == 'N3' ||
+        (role() == 'N1' && resource.data.departement == dept()) ||
+        (role() == 'N2' && resource.data.faculte == fac())
+      );
+      allow write: if false;
+    }
+  }
+}
