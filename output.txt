@@ -1,0 +1,5 @@
+src/hooks/useSessions.ts(12,9): error TS2451: Cannot redeclare block-scoped variable 'refetchRef'.
+src/hooks/useSessions.ts(14,9): error TS2451: Cannot redeclare block-scoped variable 'refetchRef'.
+src/pages/TimetablePage.tsx(124,12): error TS2304: Cannot find name 'refetchRef'.
+src/pages/TimetablePage.tsx(460,26): error TS2304: Cannot find name 'SessionCard'.
+src/pages/TimetablePage.tsx(464,41): error TS7006: Parameter 's' implicitly has an 'any' type.

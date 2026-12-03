@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
 import { SEMESTER } from '../constants';
@@ -9,6 +9,7 @@ export function useSessions() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const refetchRef = useRef<(() => void) | null>(null);
 
   const scopeKey = useMemo(() => {
     if (!claims || !user) return '';
@@ -73,6 +74,10 @@ export function useSessions() {
       setLoading(false);
     };
 
+    refetchRef.current = () => {
+      void fetchSessions(true);
+    };
+
     void fetchSessions(false);
 
     const scheduleRefetch = () => {
@@ -100,5 +105,5 @@ export function useSessions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, scopeKey]);
 
-  return { sessions, loading, error };
+  return { sessions, loading, error, refetchRef: refetchRef.current };
 }

@@ -30,11 +30,13 @@ import type {
   Room,
   Session,
   SystemResilienceStatus,
+  TimeSlot,
 } from '../../shared/types';
 import { apiFetch, ApiError } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { SessionCard } from '../components/SessionCard';
+import { TimetableCalendar } from '../components/TimetableCalendar';
 import { SessionDialog } from '../components/SessionDialog';
 import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
@@ -59,7 +61,7 @@ function groupByDay(sessions: Session[]): Map<string, Session[]> {
 
 export function TimetablePage() {
   const { role } = useAuth();
-  const { sessions, loading, error } = useSessions();
+  const { sessions, loading, error, refetchRef } = useSessions();
   const [view, setView] = useState<'semaine' | 'semestre'>('semaine');
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -109,6 +111,38 @@ export function TimetablePage() {
   useRealtimeTableSync(['seances', 'audit_logs'], () => {
     void loadExtras();
   });
+
+  const handleMoveSession = useCallback(async (session: Session, jour: string, creneau: TimeSlot) => {
+    try {
+      const payload = {
+        moduleId: session.moduleId,
+        type: session.type,
+        groupeId: session.groupeId,
+        enseignantId: session.enseignantId,
+        salleCode: session.salleCode,
+        jour: jour,
+        creneau: { debut: creneau.debut, fin: creneau.fin },
+        semestre: session.semestre,
+      };
+      await apiFetch(`/sessions/${session.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      void refetchRef!();
+      setSnackbar({
+        message: 'Séance déplacée avec succès.',
+        severity: 'success',
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Impossible de déplacer la séance.';
+      setSnackbar({ message, severity: 'error' });
+    }
+  }, []);
 
   const regularDrafts = sessions.filter(
     (session) => session.statut === 'brouillon' && !session.replacesSeanceId,
@@ -397,47 +431,18 @@ export function TimetablePage() {
       ) : filtered.length === 0 ? (
         <Alert severity="info">Aucune séance sur cette période.</Alert>
       ) : view === 'semaine' ? (
-        <Stack spacing={3}>
-          {days.map((day) => {
-            const list = grouped.get(day) || [];
-            return (
-              <Box key={day}>
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-                  <Typography variant="h3" sx={{ textTransform: 'capitalize' }}>
-                    {formatLongDate(day)}
-                  </Typography>
-                  <Chip label={`${list.length} séance(s)`} size="small" />
-                </Stack>
-                {list.length === 0 ? (
-                  <Typography color="text.secondary" variant="body2">
-                    Pas de séance.
-                  </Typography>
-                ) : (
-                  <Box
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(3, minmax(0, 1fr))' },
-                      gap: 2,
-                    }}
-                  >
-                    {list.map((session) => (
-                      <SessionCard
-                        key={session.id}
-                        session={session}
-                        role={role || 'A1'}
-                        onEditDraft={(s) => {
-                          setEditingSession(s);
-                          setDialogOpen(true);
-                        }}
-                        onProposeRattrapage={openRattrapageDialog}
-                      />
-                    ))}
-                  </Box>
-                )}
-              </Box>
-            );
-          })}
-        </Stack>
+        <TimetableCalendar
+          days={days}
+          sessions={filtered}
+          role={role || 'A1'}
+          canEdit={role === 'N1'}
+          onEditDraft={(session) => {
+            setEditingSession(session);
+            setDialogOpen(true);
+          }}
+          onProposeRattrapage={openRattrapageDialog}
+          onMoveSession={handleMoveSession}
+        />
       ) : (
         <Stack spacing={4}>
           {[...semesterGroups.entries()].map(([month, byDay]) => (
