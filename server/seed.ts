@@ -104,6 +104,15 @@ async function writeInChunks<T extends { id: string }>(
 async function main(): Promise<void> {
   console.log(`Seed Firestore/Auth sur le projet ${PROJECT_ID}…`);
   if (process.argv.includes('--reset')) {
+    const realTarget =
+      process.env.USE_EMULATORS === 'false' || process.env.NODE_ENV === 'production';
+    if (realTarget && process.env.ALLOW_PROD_SEED !== 'true') {
+      console.error(
+        'Refus de réinitialiser un projet Firebase réel. ' +
+          'Utilise ALLOW_PROD_SEED=true uniquement sur un projet dédié à la démo.',
+      );
+      process.exit(1);
+    }
     console.log('Suppression des collections de démo…');
     await clearData();
   }
@@ -413,7 +422,8 @@ async function main(): Promise<void> {
   const presences: Presence[] = [];
   pastSessions.forEach((session, sessionIndex) => {
     group1Students.forEach((student) => {
-      const absent = student.id === studentB.id && sessionIndex < 4;
+      // 5 absences / 15 séances = 33,3 %, au-dessus du seuil de 30 % du module M1.
+      const absent = student.id === studentB.id && sessionIndex < 5;
       presences.push({
         id: `${session.id}_${student.id}`,
         seanceId: session.id,
@@ -561,7 +571,7 @@ async function main(): Promise<void> {
   console.log('Seed terminé.');
   console.log('Comptes de démo (mot de passe : Demo123!) :');
   console.log('  etudiant.a@demo.local      A1 — G1');
-  console.log('  etudiant.b@demo.local      A1 — G1 (proche du seuil)');
+  console.log('  etudiant.b@demo.local      A1 — G1 (au-dessus du seuil)');
   console.log('  etudiant.autre@demo.local  A1 — G2 (accès ressource M1 refusé)');
   console.log('  enseignant@demo.local      A2 — Dr. Karim Haddad');
   console.log('  enseignant2@demo.local     A2 — Dr. Leila Mansouri');

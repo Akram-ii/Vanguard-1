@@ -16,7 +16,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     password: 'Demo123!',
     label: 'Sara Khelifi',
     role: 'A1',
-    description: 'Étudiante G1 — proche du seuil d’absence',
+    description: 'Étudiante G1 — au-dessus du seuil d’absence',
   },
   {
     email: 'etudiant.autre@demo.local',

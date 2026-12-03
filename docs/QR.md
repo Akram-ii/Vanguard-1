@@ -55,13 +55,19 @@ QR_SCAN_WINDOW_MINUTES=15
 APP_PUBLIC_URL=http://localhost:5173
 ```
 
-`APP_PUBLIC_URL` doit être l’URL accessible par le téléphone de l’étudiant. Pour une démo sur téléphone :
+`APP_PUBLIC_URL` doit être l’URL accessible par le téléphone de l’étudiant. Pour une démo locale sur téléphone :
 
 ```bash
 APP_PUBLIC_URL=http://192.168.1.20:5173 npm run demo
 ```
 
-Vite écoute déjà sur `0.0.0.0` (`host: true`).
+Pour le mode Firebase Cloud, utiliser la même variable avec `npm run dev` :
+
+```bash
+APP_PUBLIC_URL=http://192.168.1.20:5173 npm run dev
+```
+
+Vite écoute déjà sur `0.0.0.0` (`host: true`). En Cloud, utiliser un `QR_SECRET` long et aléatoire, jamais la valeur de démonstration.
 
 ## Démonstration sans téléphone
 

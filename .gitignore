@@ -10,3 +10,6 @@ server/uploads/resources/*
 *.log
 .firebase
 firebase-debug.log
+secrets/
+*firebase-adminsdk*.json
+serviceAccount*.json

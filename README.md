@@ -12,7 +12,7 @@ Le module couvre :
 
 ---
 
-## 1. Démarrage en une commande
+## 1. Démarrage local en une commande (émulateurs)
 
 Prérequis : **Node.js ≥ 22**, npm, Java (émulateur Firestore), un navigateur récent.
 
@@ -28,6 +28,8 @@ npm run demo
 3. réinitialise et injecte les données de démonstration ;
 4. démarre l’API Express (port `4000`) et Vite (port `5173`).
 
+> `npm run demo` charge **`.env.demo`** et reste strictement sur les émulateurs locaux. Même si le `.env` local pointe vers le projet Firebase Cloud, les valeurs de démonstration prennent le dessus. C’est le mode sûr pour une démo hors ligne.
+
 Ouvrir : **http://localhost:5173**
 
 Documentation OpenAPI / Swagger UI : **http://localhost:4000/api/docs**
@@ -37,7 +39,7 @@ Mot de passe commun des comptes : **`Demo123!`**
 | Compte | Profil | Usage démo |
 |---|---|---|
 | `etudiant.a@demo.local` | A1 | EDT, absence, justificatif |
-| `etudiant.b@demo.local` | A1 | proche du seuil, alerte après l’appel |
+| `etudiant.b@demo.local` | A1 | au-dessus du seuil, alerte et justificatif |
 | `etudiant.autre@demo.local` | A1 | groupe G2, accès ressource M1 refusé |
 | `enseignant@demo.local` | A2 | appel web + QR, ressources |
 | `enseignant2@demo.local` | A2 | second enseignant |
@@ -49,13 +51,18 @@ Mot de passe commun des comptes : **`Demo123!`**
 Commandes utiles :
 
 ```bash
-npm run dev          # API + front sans relancer le seed
-npm run emulators    # émulateurs Firebase seulement
-npm run seed         # injecte / met à jour les données
-npm run seed:reset   # supprime puis réinjecte les données de démo
-npm run typecheck    # vérification TypeScript
-npm run build        # build Vite dans dist/
-npm run start        # API de production, sert dist/ si présent
+npm run demo          # émulateurs + seed + API + front (mode local)
+npm run dev:demo      # API + front sur émulateurs, sans relancer le seed
+npm run dev           # API + front avec .env (Firebase Cloud si configuré)
+npm run emulators     # émulateurs Firebase seulement
+npm run seed:demo     # injecte / met à jour les données dans les émulateurs
+npm run seed:demo:reset # réinitialise les données des émulateurs
+npm run seed          # injecte / met à jour les données via .env
+npm run seed:reset    # réinitialise via .env (garde-fou sur projet réel)
+npm run firebase:deploy # règles + index Firestore du projet cible
+npm run typecheck     # vérification TypeScript
+npm run build         # build Vite dans dist/
+npm run start         # API de production, sert dist/ si présent
 ```
 
 Si des émulateurs tournent déjà, arrêter le processus avant `npm run demo` (ports 4000, 5173, 8080, 9099).
@@ -65,6 +72,54 @@ Pour scanner depuis un téléphone, définir `APP_PUBLIC_URL` avec l’IP du pos
 ```bash
 APP_PUBLIC_URL=http://192.168.1.20:5173 npm run demo
 ```
+
+### Mode Firebase Cloud (projet `vanguard-301805`)
+
+Le dépôt est aussi configuré pour le projet Firebase dédié **`vanguard-301805`** (Firestore `europe-west9`, Auth Email/Password). Les étapes ci-dessous sont à exécuter une fois, puis `npm run dev` utilise Firebase Cloud.
+
+1. Créer un `.env` local à partir de `.env.example` et renseigner le projet réel :
+
+```dotenv
+VITE_USE_FIREBASE_EMULATORS=false
+VITE_FIREBASE_API_KEY=<clé web>
+VITE_FIREBASE_AUTH_DOMAIN=vanguard-301805.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=vanguard-301805
+VITE_FIREBASE_APP_ID=<appId web>
+
+USE_EMULATORS=false
+FIREBASE_PROJECT_ID=vanguard-301805
+GOOGLE_APPLICATION_CREDENTIALS=/chemin/absolu/hors/depot/vanguard-301805-admin.json
+```
+
+2. Dans la console Firebase : Firestore créé, **Authentication → Email/Password** activé, et le compte de service autorisé à administrer Auth + Firestore.
+3. Déployer les règles et index :
+
+```bash
+firebase login
+npm run firebase:deploy
+```
+
+4. Injecter les données initiales. **`vanguard-301805` est un projet de démonstration dédié** : le reset est destructif sur les collections de démo.
+
+```bash
+ALLOW_PROD_SEED=true npm run seed:reset
+```
+
+5. Démarrer l’application réelle :
+
+```bash
+npm run dev
+```
+
+Pour une démo téléphone en Cloud :
+
+```bash
+APP_PUBLIC_URL=http://192.168.1.20:5173 npm run dev
+```
+
+La séance de démo est placée autour de l’heure du seed. Si le seed a été lancé trop tôt, le relancer avant la démo sur ce projet dédié pour rouvrir la fenêtre QR.
+
+> Le seed refuse `--reset` quand `USE_EMULATORS=false` sauf avec `ALLOW_PROD_SEED=true`. Ne jamais utiliser ce garde-fou sur un projet Firebase partagé ou contenant des données réelles.
 
 ---
 
@@ -222,7 +277,7 @@ Points clés :
 - `auditLogs` : acteur, action, entité, périmètre, horodatage ;
 - notifications en sous-collection de l’utilisateur.
 
-Index composite dans `firestore.indexes.json` pour les requêtes EDT, présences, justificatifs, ressources et notifications.
+Index Firestore déclarés dans `firestore.indexes.json` pour les requêtes EDT, présences, justificatifs, ressources et notifications.
 
 ---
 
@@ -276,7 +331,7 @@ Résumé :
 2. **N1** : créer une séance libre puis publier → verrouillage + notification.
 3. **Enseignant** : ouvrir la séance, afficher le QR ; **étudiant A** scanne, l’enseignant valide.
 4. **Enseignant** : « Tous présents », enregistrer (les scans en attente sont ignorés), marquer Sara absente, clôturer.
-5. **Étudiant B** : constater l’alerte de seuil (31,2 % > 30 %), déposer un justificatif.
+5. **Étudiant B** : constater l’alerte de seuil (33 % > 30 %), déposer un justificatif.
 6. **N1** : accepter le justificatif de Sara → notification et taux recalculé à 0 %.
 7. **Étudiant autre groupe** : tester l’accès direct à une ressource M1 → `403`.
 8. **N2/N3/ATS** : montrer la lecture seule et l’absence totale de notes.
@@ -317,13 +372,14 @@ Voir [docs/QR.md](docs/QR.md) pour le parcours complet, l’API et la configurat
 
 - `npm run typecheck` : OK.
 - `npm run build` : OK.
-- Seed émulateurs : OK.
-- Connexion Firebase Auth + claims : OK.
+- Seed émulateurs : OK ; seed du projet réel `vanguard-301805` : OK.
+- Connexion Firebase Auth + claims (émulateurs et Cloud) : OK.
 - Requêtes Firestore client avec règles : OK (étudiant, enseignant, N1, N3).
+- Règles et index Firestore déployés sur `vanguard-301805`.
 - Création de séance en conflit : 3 conflits renvoyés.
 - Création + publication : OK.
 - Appel + clôture : 30 étudiants, 2 absents.
-- Seuil : Sara passe à 31,2 % pour un seuil de 30 %.
+- Seuil : Sara passe à 33 % (5 absences / 15 séances) pour un seuil de 30 %.
 - Justificatif : dépôt, validation, recalcul à 0 %.
 - Ressources : accès autorisé pour A1, `403` pour l’étudiant G2 sur M1/M2-G1.
 - QR : jeton, rescan idempotent, validation/refus, blocage de clôture et seuil vérifiés par API.
@@ -338,6 +394,9 @@ Voir [docs/QR.md](docs/QR.md) pour le parcours complet, l’API et la configurat
 ├── firebase.json
 ├── firestore.rules
 ├── firestore.indexes.json
+├── .env.demo               # configuration démo locale (émulateurs)
+├── scripts/
+│   └── deploy-firestore.mjs # règles + index via la session Firebase CLI
 ├── server/
 │   ├── index.ts             # Express, Swagger, static
 │   ├── firebase.ts          # Admin SDK / émulateurs
@@ -367,5 +426,5 @@ Voir [docs/QR.md](docs/QR.md) pour le parcours complet, l’API et la configurat
 - Les notifications N1 sur seuil sont créées, mais la déduplication ne réinitialise pas une alerte déjà lue.
 - Les taux sont recalculés à la clôture et à la décision de justificatif ; un recalcul batch nocturne serait nécessaire à l’échelle.
 - Aucun test unitaire automatisé n’est encore branché ; les vérifications ont été faites par API, Firestore client et UI headless.
-- Le seeding `demo` réinitialise les données à chaque lancement ; la séance de démo est placée autour de l’heure de lancement pour que le QR soit immédiatement utilisable.
+- Le seeding local (`npm run demo`) réinitialise les données à chaque lancement ; la séance de démo est placée autour de l’heure de lancement pour que le QR soit immédiatement utilisable. En Cloud, le reset destructif est réservé au projet dédié et exige `ALLOW_PROD_SEED=true`.
 - Pour la production : MFA / Keycloak, stockage objet, audit immuable, rate limiting, sauvegarde, supervision.

@@ -1,6 +1,6 @@
 # Modèle de données — R2 Pédagogie
 
-Firestore en mode natif, projet de démo `demo-vanguard`. Les documents métier sont **écrits uniquement par l’API Express** (Admin SDK). Les clients React lisent les collections autorisées via les règles Firestore.
+Firestore en mode natif. Le projet local de démonstration est `demo-vanguard` (émulateurs) ; le projet Cloud cible est `vanguard-301805`. Les documents métier sont **écrits uniquement par l’API Express** (Admin SDK). Les clients React lisent les collections autorisées via les règles Firestore.
 
 ## Conventions
 
@@ -189,11 +189,14 @@ Les index composites sont dans `firestore.indexes.json` :
 - `auditLogs` : `entite + entiteId + createdAt` ;
 - `users` : `profil + departement`.
 
-En production, déployer les règles et index :
+Pour le projet Cloud cible, déployer les règles et index :
 
 ```bash
-firebase deploy --only firestore:rules,firestore:indexes --project <votre-projet>
+firebase login
+npm run firebase:deploy
 ```
+
+Le script utilise le projet par défaut de `.firebaserc` (`vanguard-301805`).
 
 ## Règles Firestore
 

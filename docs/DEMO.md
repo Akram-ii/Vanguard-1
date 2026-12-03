@@ -2,6 +2,13 @@
 
 ## Avant de commencer
 
+Deux backends sont possibles :
+
+- **démo locale hors ligne** : `npm run demo` (émulateurs, `.env.demo`, aucun accès Cloud) ;
+- **Firebase Cloud** : `npm run dev` après la configuration du projet réel `vanguard-301805` (voir le README). Les données de démo sont déjà seedées ; ne relancer le seed destructif que sur ce projet dédié.
+
+Pour le mode local :
+
 ```bash
 npm install
 npm run demo
@@ -14,9 +21,9 @@ Attendre `Seed terminé`, puis ouvrir :
 
 Tous les comptes utilisent le mot de passe **`Demo123!`**.
 
-> Le seed réinitialise les données. La séance M1/G1 de démonstration est placée autour de l’heure de lancement (début − 30 min, fin + 30 min) afin que la fenêtre QR ± 15 min soit immédiatement utilisable. Une clôture anticipée compte quand même dans les séances tenues.
+> En local, le seed réinitialise les données à chaque lancement. La séance M1/G1 de démonstration est placée autour de l’heure du seed (début − 30 min, fin + 30 min) afin que la fenêtre QR ± 15 min soit immédiatement utilisable. Une clôture anticipée compte quand même dans les séances tenues.
 >
-> Pour scanner avec un téléphone, définir `APP_PUBLIC_URL` avec l’IP du poste avant `npm run demo` (voir `docs/QR.md`).
+> Pour scanner avec un téléphone, définir `APP_PUBLIC_URL` avec l’IP du poste avant `npm run demo` ou `npm run dev` (voir `docs/QR.md`).
 
 ---
 
@@ -44,7 +51,7 @@ Tous les comptes utilisent le mot de passe **`Demo123!`**.
 5. Cliquer **Valider** pour Amine. Côté étudiant, le statut passe à **Présence validée**.
 6. Revenir à la liste d’appel : **Tous présents**, puis mettre **Sara Khelifi** en **Absent**. Enregistrer.
 7. **Clôturer** : 1 absence, seuils vérifiés. La clôture aurait été bloquée s’il restait un scan en attente.
-8. Se connecter avec `etudiant.b@demo.local` → **Mes absences** : Sara est à **31,2 %** d’absences injustifiées pour un seuil de **30 %** ; alerte et notification.
+8. Se connecter avec `etudiant.b@demo.local` → **Mes absences** : Sara est à **33 %** d’absences injustifiées (5 absences / 15 séances) pour un seuil de **30 %** ; alerte et notification.
 
 > Variante pour montrer le refus : faire scanner Sara, puis cliquer **Refuser** au lieu de la marquer manuellement. Elle devient absente après la décision.
 
@@ -88,8 +95,16 @@ npm run demo
 
 ## Réinitialiser pendant la démo
 
+En local (émulateurs) :
+
 ```bash
-npm run seed:reset
+npm run seed:demo:reset
+```
+
+En Cloud, uniquement sur le projet de démonstration dédié :
+
+```bash
+ALLOW_PROD_SEED=true npm run seed:reset
 ```
 
 Les comptes Firebase restent les mêmes ; se reconnecter après le reset.
