@@ -6,7 +6,7 @@ Décision de démonstration : **QR + validation enseignant**, avec une fenêtre 
 
 1. L’enseignant ouvre la séance et clique **Afficher le QR de la séance**.
 2. Le serveur signe un jeton court (HMAC SHA-256, 90 s) lié à la séance. Le QR encode une URL `/scan?token=…` ; il ne contient aucun nom.
-3. L’étudiant scanne avec son téléphone, se connecte avec son compte Firebase, puis clique **Envoyer ma présence**.
+3. L’étudiant scanne avec son téléphone, se connecte avec son compte Supabase, puis clique **Envoyer ma présence**.
 4. Le serveur vérifie :
    - la signature et l’expiration du jeton ;
    - la séance publiée et non clôturée ;
@@ -19,7 +19,7 @@ Décision de démonstration : **QR + validation enseignant**, avec une fenêtre 
 
 ## Anti-fraude
 
-- **Aucun champ nom** : l’identité vient exclusivement du jeton Firebase du compte connecté.
+- **Aucun champ nom** : l’identité vient exclusivement du jeton Supabase du compte connecté.
 - **Un seul document par étudiant et par séance** : l’ID déterministe `{seanceId}_{uid}` rend le rescan idempotent ; deux scans ne créent pas deux présences.
 - **QR partagé insuffisant** : même si une capture d’écran circule, l’enseignant doit valider chaque demande. C’est la protection principale retenue.
 - **Jeton tournant** : l’URL est renouvelée toutes les 25 s côté interface ; le jeton expire après 90 s. Une capture ancienne ne fonctionne plus.

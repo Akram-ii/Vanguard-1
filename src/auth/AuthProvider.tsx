@@ -7,15 +7,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signOut as firebaseSignOut,
-  type User,
-} from 'firebase/auth';
+import type { Session } from '@supabase/supabase-js';
 import type { AuthClaims, Role, UserProfile } from '../../shared/types';
 import { apiFetch } from '../api';
-import { auth } from '../firebase';
+import { supabase } from '../supabase';
+
+export interface AuthSessionUser {
+  uid: string;
+  email?: string;
+}
 
 interface MeResponse extends AuthClaims {
   uid: string;
@@ -24,7 +24,7 @@ interface MeResponse extends AuthClaims {
 }
 
 interface AuthContextValue {
-  user: User | null;
+  user: AuthSessionUser | null;
   claims: AuthClaims | null;
   profile: MeResponse['profile'];
   role: Role | null;
@@ -36,8 +36,20 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function extractClaims(session: Session | null): AuthClaims | null {
+  const meta = (session?.user?.app_metadata || {}) as Partial<AuthClaims>;
+  if (!meta.role) return null;
+  return {
+    role: meta.role,
+    departement: meta.departement,
+    faculte: meta.faculte,
+    groupeIds: Array.isArray(meta.groupeIds) ? meta.groupeIds : undefined,
+    moduleIds: Array.isArray(meta.moduleIds) ? meta.moduleIds : undefined,
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthSessionUser | null>(null);
   const [claims, setClaims] = useState<AuthClaims | null>(null);
   const [profile, setProfile] = useState<MeResponse['profile']>(null);
   const [loading, setLoading] = useState(true);
@@ -45,57 +57,107 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+
+    const applySession = (session: Session | null) => {
       if (!active) return;
-      setUser(firebaseUser);
       setError(null);
-      if (!firebaseUser) {
+      if (!session?.user) {
+        setUser(null);
         setClaims(null);
         setProfile(null);
         setLoading(false);
         return;
       }
-      setLoading(true);
-      try {
-        const token = await firebaseUser.getIdTokenResult(true);
-        const role = token.claims.role as Role | undefined;
-        if (!role) {
-          throw new Error(
-            'Ce compte n’a pas de rôle. Lancez « npm run seed » puis reconnectez-vous.',
-          );
-        }
-        const me = await apiFetch<MeResponse>('/me');
-        if (!active) return;
-        setClaims({
-          role,
-          departement: token.claims.departement as string | undefined,
-          faculte: token.claims.faculte as string | undefined,
-          groupeIds: token.claims.groupeIds as string[] | undefined,
-          moduleIds: token.claims.moduleIds as string[] | undefined,
-        });
-        setProfile(me.profile);
-      } catch (err) {
-        if (!active) return;
+      if (session.access_token) {
+        void supabase.realtime.setAuth(session.access_token);
+      }
+      const nextClaims = extractClaims(session);
+      if (!nextClaims) {
+        setUser({ uid: session.user.id, email: session.user.email });
         setClaims(null);
         setProfile(null);
-        setError(err instanceof Error ? err.message : 'Erreur de connexion.');
-      } finally {
-        if (active) setLoading(false);
+        setError('Ce compte n’a pas de rôle. Lancez « npm run seed » puis reconnectez-vous.');
+        setLoading(false);
+        return;
       }
+      setUser({ uid: session.user.id, email: session.user.email });
+      setClaims(nextClaims);
+    };
+
+    void supabase.auth.getSession().then(({ data }) => {
+      applySession(data.session);
     });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      applySession(session);
+    });
+
     return () => {
       active = false;
-      unsubscribe();
+      subscription.subscription.unsubscribe();
     };
   }, []);
 
+  useEffect(() => {
+    if (!user || !claims) return;
+    let active = true;
+
+    const loadMe = (silent = false) => {
+      if (!silent) setLoading(true);
+      apiFetch<MeResponse>('/me')
+        .then((me) => {
+          if (!active) return;
+          setProfile(me.profile);
+          setClaims({
+            role: me.role,
+            departement: me.departement,
+            faculte: me.faculte,
+            groupeIds: me.groupeIds,
+            moduleIds: me.moduleIds,
+          });
+        })
+        .catch((err) => {
+          if (!active) return;
+          setProfile(null);
+          setError(err instanceof Error ? err.message : 'Erreur de connexion.');
+        })
+        .finally(() => {
+          if (active && !silent) setLoading(false);
+        });
+    };
+
+    loadMe(false);
+
+    const channel = supabase
+      .channel(`profile:${user.uid}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'users',
+          filter: `id=eq.${user.uid}`,
+        },
+        () => {
+          loadMe(true);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [user?.uid, claims?.role]);
+
   const signIn = useCallback(async (email: string, password: string) => {
     setError(null);
-    await signInWithEmailAndPassword(auth, email, password);
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+    if (signInError) throw new Error(signInError.message);
   }, []);
 
   const signOut = useCallback(async () => {
-    await firebaseSignOut(auth);
+    await supabase.auth.signOut();
   }, []);
 
   const value = useMemo<AuthContextValue>(

@@ -11,9 +11,8 @@ import type {
   StudentRef,
   UserProfile,
 } from '../shared/types.js';
-import { auth, db } from './firebase.js';
+import { supabase } from './supabase.js';
 
-const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'demo-vanguard';
 const SEMESTER = '2026-S1';
 const DEMO_PASSWORD = 'Demo123!';
 const DEPT_INFO = 'Département Informatique';
@@ -34,7 +33,6 @@ function addDays(date: Date, days: number): Date {
   return copy;
 }
 
-
 function hm(date: Date): string {
   const h = String(date.getHours()).padStart(2, '0');
   const m = String(date.getMinutes()).padStart(2, '0');
@@ -48,124 +46,144 @@ function mondayOf(date: Date): Date {
   return copy;
 }
 
+async function loadAuthUsersByEmail(): Promise<Map<string, string>> {
+  const byEmail = new Map<string, string>();
+  const { data, error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw error;
+  for (const user of data.users) {
+    if (user.email) byEmail.set(user.email.toLowerCase(), user.id);
+  }
+  return byEmail;
+}
+
 async function ensureAuthUser(
+  existingByEmail: Map<string, string>,
   email: string,
   displayName: string,
   claims: Record<string, unknown>,
-) {
-  let user;
-  try {
-    user = await auth.getUserByEmail(email);
-    await auth.updateUser(user.uid, { password: DEMO_PASSWORD, displayName });
-  } catch {
-    user = await auth.createUser({ email, password: DEMO_PASSWORD, displayName });
+): Promise<{ uid: string }> {
+  const existingId = existingByEmail.get(email.toLowerCase());
+  if (existingId) {
+    const { data, error } = await supabase.auth.admin.updateUserById(existingId, {
+      password: DEMO_PASSWORD,
+      email_confirm: true,
+      user_metadata: { display_name: displayName },
+      app_metadata: claims,
+    });
+    if (error) throw error;
+    return { uid: data.user.id };
   }
-  await auth.setCustomUserClaims(user.uid, claims);
-  return user;
-}
 
-async function deleteCollection(name: string): Promise<void> {
-  const snap = await db.collection(name).get();
-  for (const doc of snap.docs) {
-    await db.recursiveDelete(doc.ref);
-  }
+  const { data, error } = await supabase.auth.admin.createUser({
+    email,
+    password: DEMO_PASSWORD,
+    email_confirm: true,
+    user_metadata: { display_name: displayName },
+    app_metadata: claims,
+  });
+  if (error) throw error;
+  existingByEmail.set(email.toLowerCase(), data.user.id);
+  return { uid: data.user.id };
 }
 
 async function clearData(): Promise<void> {
-  for (const collection of [
-    'users',
-    'groupes',
-    'modules',
-    'salles',
-    'seances',
-    'presences',
-    'justificatifs',
-    'ressources',
-    'auditLogs',
-  ]) {
-    await deleteCollection(collection);
+  const tables: { name: string; col: string }[] = [
+    { name: 'audit_logs', col: 'id' },
+    { name: 'justificatifs', col: 'id' },
+    { name: 'presences', col: 'id' },
+    { name: 'ressource_versions', col: 'resource_id' },
+    { name: 'ressources', col: 'id' },
+    { name: 'seances', col: 'id' },
+    { name: 'notifications', col: 'id' },
+    { name: 'groupe_etudiants', col: 'groupe_id' },
+    { name: 'groupes', col: 'id' },
+    { name: 'modules', col: 'id' },
+    { name: 'salles', col: 'code' },
+    { name: 'users', col: 'id' },
+  ];
+  for (const { name, col } of tables) {
+    const { error } = await supabase.from(name).delete().not(col, 'is', null);
+    if (error) throw new Error(`Suppression ${name} échouée : ${error.message}`);
   }
 }
 
-async function writeInChunks<T extends { id: string }>(
-  collection: string,
-  items: T[],
+async function upsertInChunks<T extends object>(
+  table: string,
+  rows: T[],
+  onConflict: string,
 ): Promise<void> {
-  for (let i = 0; i < items.length; i += 400) {
-    const batch = db.batch();
-    for (const item of items.slice(i, i + 400)) {
-      const { id, ...data } = item;
-      batch.set(db.collection(collection).doc(id), data);
-    }
-    await batch.commit();
+  for (let i = 0; i < rows.length; i += 400) {
+    const batch = rows.slice(i, i + 400) as Record<string, unknown>[];
+    const { error } = await supabase.from(table).upsert(batch, { onConflict });
+    if (error) throw new Error(`Upsert ${table} échoué : ${error.message}`);
   }
 }
 
 async function main(): Promise<void> {
-  console.log(`Seed Firestore/Auth sur le projet ${PROJECT_ID}…`);
+  console.log(`Seed Supabase PostgreSQL/Auth sur ${process.env.SUPABASE_URL}…`);
   if (process.argv.includes('--reset')) {
-    const realTarget =
-      process.env.USE_EMULATORS === 'false' || process.env.NODE_ENV === 'production';
-    if (realTarget && process.env.ALLOW_PROD_SEED !== 'true') {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PROD_SEED !== 'true') {
       console.error(
-        'Refus de réinitialiser un projet Firebase réel. ' +
+        'Refus de réinitialiser en production. ' +
           'Utilise ALLOW_PROD_SEED=true uniquement sur un projet dédié à la démo.',
       );
       process.exit(1);
     }
-    console.log('Suppression des collections de démo…');
+    console.log('Suppression des données de démo…');
     await clearData();
   }
 
-  const demoStudentA = await ensureAuthUser('etudiant.a@demo.local', 'Amine Benali', {
+  const existingUsers = await loadAuthUsersByEmail();
+
+  const demoStudentA = await ensureAuthUser(existingUsers, 'etudiant.a@demo.local', 'Amine Benali', {
     role: 'A1',
     departement: DEPT_INFO,
     faculte: FACULTY,
     groupeIds: ['G1'],
     moduleIds: ['M1', 'M2', 'M3'],
   });
-  const demoStudentB = await ensureAuthUser('etudiant.b@demo.local', 'Sara Khelifi', {
+  const demoStudentB = await ensureAuthUser(existingUsers, 'etudiant.b@demo.local', 'Sara Khelifi', {
     role: 'A1',
     departement: DEPT_INFO,
     faculte: FACULTY,
     groupeIds: ['G1'],
     moduleIds: ['M1', 'M2', 'M3'],
   });
-  const demoStudentOther = await ensureAuthUser('etudiant.autre@demo.local', 'Yacine Boudiaf', {
+  const demoStudentOther = await ensureAuthUser(existingUsers, 'etudiant.autre@demo.local', 'Yacine Boudiaf', {
     role: 'A1',
     departement: DEPT_INFO,
     faculte: FACULTY,
     groupeIds: ['G2'],
     moduleIds: ['M2', 'M3', 'M5'],
   });
-  const demoTeacher = await ensureAuthUser('enseignant@demo.local', 'Dr. Karim Haddad', {
+  const demoTeacher = await ensureAuthUser(existingUsers, 'enseignant@demo.local', 'Dr. Karim Haddad', {
     role: 'A2',
     departement: DEPT_INFO,
     faculte: FACULTY,
     moduleIds: ['M1', 'M2'],
   });
-  const demoTeacher2 = await ensureAuthUser('enseignant2@demo.local', 'Dr. Leila Mansouri', {
+  const demoTeacher2 = await ensureAuthUser(existingUsers, 'enseignant2@demo.local', 'Dr. Leila Mansouri', {
     role: 'A2',
     departement: DEPT_INFO,
     faculte: FACULTY,
     moduleIds: ['M2', 'M3', 'M5'],
   });
-  const demoN1 = await ensureAuthUser('n1@demo.local', 'Samir Boukhalfa', {
+  const demoN1 = await ensureAuthUser(existingUsers, 'n1@demo.local', 'Samir Boukhalfa', {
     role: 'N1',
     departement: DEPT_INFO,
     faculte: FACULTY,
   });
-  const demoN2 = await ensureAuthUser('doyen@demo.local', 'Doyenne Amina Cherif', {
+  const demoN2 = await ensureAuthUser(existingUsers, 'doyen@demo.local', 'Doyenne Amina Cherif', {
     role: 'N2',
     departement: DEPT_INFO,
     faculte: FACULTY,
   });
-  const demoAts = await ensureAuthUser('ats@demo.local', 'Nadia ATS', {
+  const demoAts = await ensureAuthUser(existingUsers, 'ats@demo.local', 'Nadia ATS', {
     role: 'A3',
     departement: DEPT_INFO,
     faculte: FACULTY,
   });
-  const demoN3 = await ensureAuthUser('rectorat@demo.local', 'Rectorat', {
+  const demoN3 = await ensureAuthUser(existingUsers, 'rectorat@demo.local', 'Rectorat', {
     role: 'N3',
     departement: DEPT_INFO,
     faculte: FACULTY,
@@ -326,10 +344,42 @@ async function main(): Promise<void> {
     ...teacherDocs,
   ];
 
-  await writeInChunks('users', userDocs);
-  await writeInChunks('groupes', groups);
-  await writeInChunks('modules', modules);
-  await writeInChunks('salles', rooms.map((room) => ({ id: room.code, ...room })));
+  await upsertInChunks('users', userDocs, 'id');
+
+  await upsertInChunks(
+    'groupes',
+    groups.map(({ etudiants: _etudiants, ...rest }) => rest),
+    'id',
+  );
+
+  const memberRows = groups.flatMap((group) =>
+    group.etudiants.map((student, index) => ({
+      groupe_id: group.id,
+      etudiant_id: student.id,
+      etudiant_nom: student.nom,
+      ordre: index,
+    })),
+  );
+  await upsertInChunks('groupe_etudiants', memberRows, 'groupe_id,etudiant_id');
+
+  await upsertInChunks(
+    'modules',
+    modules.map((m) => ({
+      id: m.id,
+      intitule: m.intitule,
+      niveau: m.niveau,
+      volume_cm: m.volumes.cm,
+      volume_td: m.volumes.td,
+      volume_tp: m.volumes.tp,
+      seuil_absence: m.seuilAbsence,
+      departement: m.departement,
+      faculte: m.faculte,
+      specialite: m.specialite,
+    })),
+    'id',
+  );
+
+  await upsertInChunks('salles', rooms, 'code');
 
   const today = new Date();
   const todayIso = isoDate(today);
@@ -416,7 +466,31 @@ async function main(): Promise<void> {
     );
   }
 
-  await writeInChunks('seances', sessions);
+  await upsertInChunks(
+    'seances',
+    sessions.map((s) => ({
+      id: s.id,
+      module_id: s.moduleId,
+      type: s.type,
+      groupe_id: s.groupeId,
+      enseignant_id: s.enseignantId,
+      salle_code: s.salleCode,
+      jour: s.jour,
+      heure_debut: s.creneau.debut,
+      heure_fin: s.creneau.fin,
+      semestre: s.semestre,
+      statut: s.statut,
+      departement: s.departement,
+      faculte: s.faculte,
+      module_intitule: s.moduleIntitule,
+      groupe_libelle: s.groupeLibelle,
+      enseignant_nom: s.enseignantNom,
+      salle_libelle: s.salleLibelle,
+      created_at: s.createdAt,
+      published_at: s.publishedAt || null,
+    })),
+    'id',
+  );
 
   const pastSessions = sessions.filter((session) => session.id.startsWith('SEANCE-PASSEE-M1-'));
   const presences: Presence[] = [];
@@ -441,7 +515,26 @@ async function main(): Promise<void> {
       });
     });
   });
-  await writeInChunks('presences', presences);
+
+  await upsertInChunks(
+    'presences',
+    presences.map((p) => ({
+      id: p.id,
+      seance_id: p.seanceId,
+      etudiant_id: p.etudiantId,
+      etudiant_nom: p.etudiantNom,
+      statut: p.statut,
+      mode: p.mode,
+      validation: p.validation || null,
+      horodatage: p.horodatage,
+      module_id: p.moduleId,
+      groupe_id: p.groupeId,
+      enseignant_id: p.enseignantId,
+      departement: p.departement,
+      faculte: p.faculte,
+    })),
+    'id',
+  );
 
   const resourcesDir = path.join(UPLOAD_ROOT, 'resources');
   await fs.mkdir(path.join(resourcesDir, 'M1'), { recursive: true });
@@ -501,11 +594,34 @@ async function main(): Promise<void> {
     currentVersion: 1,
     telechargements: 0,
   };
-  await writeInChunks('ressources', [algoResource, bddResource]);
 
-  const versions: { id: string; data: ResourceVersion; resourceId: string }[] = [
+  await upsertInChunks(
+    'ressources',
+    [algoResource, bddResource].map((r) => ({
+      id: r.id,
+      module_id: r.moduleId,
+      intitule: r.intitule,
+      type: r.type,
+      version: r.version,
+      current_version: r.currentVersion,
+      fichier: r.fichier,
+      fichier_nom: r.fichierNom,
+      mime: r.mime,
+      taille: r.taille,
+      auteur_id: r.auteurId,
+      auteur_nom: r.auteurNom,
+      date: r.date,
+      audience_groupe_id: r.audienceGroupeId,
+      departement: r.departement,
+      faculte: r.faculte,
+      module_intitule: r.moduleIntitule,
+      telechargements: r.telechargements,
+    })),
+    'id',
+  );
+
+  const versions: { resourceId: string; data: ResourceVersion }[] = [
     {
-      id: 'v1',
       resourceId: algoResource.id,
       data: {
         id: 'v1',
@@ -521,7 +637,6 @@ async function main(): Promise<void> {
       },
     },
     {
-      id: 'v1',
       resourceId: bddResource.id,
       data: {
         id: 'v1',
@@ -537,36 +652,36 @@ async function main(): Promise<void> {
       },
     },
   ];
-  for (const version of versions) {
-    await db
-      .collection('ressources')
-      .doc(version.resourceId)
-      .collection('versions')
-      .doc(version.id)
-      .set(version.data);
-  }
+  await upsertInChunks(
+    'ressource_versions',
+    versions.map(({ resourceId, data }) => ({
+      id: data.id,
+      resource_id: resourceId,
+      version: data.version,
+      fichier: data.fichier,
+      fichier_nom: data.fichierNom,
+      mime: data.mime,
+      taille: data.taille,
+      auteur_id: data.auteurId,
+      auteur_nom: data.auteurNom,
+      date: data.date,
+      commentaire: data.commentaire || null,
+    })),
+    'resource_id,id',
+  );
 
-  const notifications = [
-    {
-      id: 'bienvenue',
-      type: 'systeme' as const,
-      titre: 'Bienvenue sur R2 Pédagogie',
-      message: 'Votre espace pédagogique est prêt. Consultez votre emploi du temps et vos ressources.',
-      lien: '/emploi-du-temps',
-      readAt: null,
-      createdAt: now,
-    },
-  ];
-  for (const user of userDocs) {
-    for (const notification of notifications) {
-      await db
-        .collection('users')
-        .doc(user.id)
-        .collection('notifications')
-        .doc(notification.id)
-        .set(notification);
-    }
-  }
+  const notificationRows = userDocs.map((user) => ({
+    id: `${user.id}_bienvenue`,
+    user_id: user.id,
+    dedup_key: 'bienvenue',
+    type: 'systeme',
+    titre: 'Bienvenue sur R2 Pédagogie',
+    message: 'Votre espace pédagogique est prêt. Consultez votre emploi du temps et vos ressources.',
+    lien: '/emploi-du-temps',
+    read_at: null,
+    created_at: now,
+  }));
+  await upsertInChunks('notifications', notificationRows, 'user_id,dedup_key');
 
   console.log('Seed terminé.');
   console.log('Comptes de démo (mot de passe : Demo123!) :');

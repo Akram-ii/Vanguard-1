@@ -18,7 +18,7 @@ export const openapi = {
   servers: [{ url: '/api' }],
   components: {
     securitySchemes: {
-      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Firebase ID token' },
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Supabase JWT' },
     },
     schemas: {
       Erreur: {
@@ -204,6 +204,75 @@ export const openapi = {
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { '200': { description: 'OK' } },
       },
+    },
+    '/mock/progres/absences': {
+      post: {
+        summary: 'Mock PROGRES — transmission idempotente des absences finalisées (P-08)',
+        security: [],
+        responses: { '201': { description: 'Transmis' }, '200': { description: 'Déjà transmis (idempotent)' }, '503': errorResponse },
+      },
+    },
+    '/modules/{id}/threshold': {
+      patch: {
+        summary: 'Configurer le seuil d’absentéisme d’un module (N1, P-05)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { '200': { description: 'Module mis à jour' }, '403': errorResponse },
+      },
+    },
+    '/sessions/{id}/rattrapage': {
+      post: {
+        summary: 'Signaler absence / proposer un rattrapage (A2/N1, W4)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { '201': { description: 'Proposition enregistrée' }, '409': errorResponse },
+      },
+    },
+    '/rattrapages': {
+      get: {
+        summary: 'Lister les demandes de rattrapage / remplacement (W4)',
+        responses: { '200': { description: 'OK' } },
+      },
+    },
+    '/rattrapages/{id}/decision': {
+      post: {
+        summary: 'Confirmer ou refuser un rattrapage (N1, W4)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { '200': { description: 'Décision appliquée' }, '409': errorResponse },
+      },
+    },
+    '/groups/{id}/attendance-report': {
+      get: {
+        summary: 'Rapport d’assiduité par groupe (JSON ou CSV, P-06)',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'moduleId', in: 'query', required: false, schema: { type: 'string' } },
+          { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['json', 'csv'] } },
+        ],
+        responses: { '200': { description: 'Rapport' }, '403': errorResponse },
+      },
+    },
+    '/exclusions': {
+      get: { summary: 'Candidats et dossiers d’exclusion (N1/N2/N3, W3)', responses: { '200': { description: 'OK' } } },
+      post: { summary: 'Instruire une proposition d’exclusion (N1, W3)', responses: { '201': { description: 'Proposée' }, '409': errorResponse } },
+    },
+    '/exclusions/{id}': {
+      patch: {
+        summary: 'Confirmer ou rejeter une exclusion avec QR et transmission PROGRES (N2, W3)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { '200': { description: 'Décision enregistrée' }, '403': errorResponse },
+      },
+    },
+    '/progres/transmit-absences': {
+      post: {
+        summary: 'Transmission idempotente des absences finalisées vers PROGRES (N1/N2, P-08)',
+        responses: { '200': { description: 'Résultat de transmission' } },
+      },
+    },
+    '/audit-logs': {
+      get: { summary: 'Journal d’audit horodaté (N1/N2/N3)', responses: { '200': { description: 'OK' } } },
+    },
+    '/mock/resilience': {
+      get: { summary: 'État des modes dégradés R13/PROGRES', security: [], responses: { '200': { description: 'OK' } } },
+      post: { summary: 'Basculer le mode dégradé R13/PROGRES (N1/N2/N3)', responses: { '200': { description: 'OK' } } },
     },
   },
 };

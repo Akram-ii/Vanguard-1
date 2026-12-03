@@ -1,4 +1,5 @@
-import { db } from '../firebase.js';
+import { randomUUID } from 'node:crypto';
+import { supabase } from '../supabase.js';
 
 export interface NotificationInput {
   type: 'edt_publie' | 'justificatif' | 'seuil' | 'systeme';
@@ -12,22 +13,42 @@ export async function notifyUser(
   input: NotificationInput,
   deterministicId?: string,
 ): Promise<void> {
-  const ref = deterministicId
-    ? db.collection('users').doc(uid).collection('notifications').doc(deterministicId)
-    : db.collection('users').doc(uid).collection('notifications').doc();
-
   if (deterministicId) {
-    const existing = await ref.get();
-    if (existing.exists) return;
+    const { data: existing } = await supabase
+      .from('notifications')
+      .select('id')
+      .eq('user_id', uid)
+      .eq('dedup_key', deterministicId)
+      .maybeSingle();
+    if (existing) return;
+
+    await supabase.from('notifications').upsert(
+      {
+        id: `${uid}_${deterministicId}`,
+        user_id: uid,
+        dedup_key: deterministicId,
+        type: input.type,
+        titre: input.titre,
+        message: input.message,
+        lien: input.lien || null,
+        read_at: null,
+        created_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,dedup_key', ignoreDuplicates: true },
+    );
+    return;
   }
 
-  await ref.set({
+  await supabase.from('notifications').insert({
+    id: randomUUID(),
+    user_id: uid,
+    dedup_key: null,
     type: input.type,
     titre: input.titre,
     message: input.message,
     lien: input.lien || null,
-    readAt: null,
-    createdAt: new Date().toISOString(),
+    read_at: null,
+    created_at: new Date().toISOString(),
   });
 }
 
@@ -36,18 +57,44 @@ export async function notifyN1Department(
   input: NotificationInput,
   deterministicPrefix?: string,
 ): Promise<void> {
-  const users = await db
-    .collection('users')
-    .where('profil', '==', 'N1')
-    .where('departement', '==', departement)
-    .get();
+  const { data: users } = await supabase
+    .from('users')
+    .select('id')
+    .eq('profil', 'N1')
+    .eq('departement', departement);
+
+  if (!users?.length) return;
 
   await Promise.all(
-    users.docs.map((doc) =>
+    users.map((row) =>
       notifyUser(
-        doc.id,
+        String(row.id),
         input,
-        deterministicPrefix ? `${deterministicPrefix}_${doc.id}` : undefined,
+        deterministicPrefix ? `${deterministicPrefix}_${row.id}` : undefined,
+      ),
+    ),
+  );
+}
+
+export async function notifyN2Faculty(
+  faculte: string,
+  input: NotificationInput,
+  deterministicPrefix?: string,
+): Promise<void> {
+  const { data: users } = await supabase
+    .from('users')
+    .select('id')
+    .eq('profil', 'N2')
+    .eq('faculte', faculte);
+
+  if (!users?.length) return;
+
+  await Promise.all(
+    users.map((row) =>
+      notifyUser(
+        String(row.id),
+        input,
+        deterministicPrefix ? `${deterministicPrefix}_${row.id}` : undefined,
       ),
     ),
   );

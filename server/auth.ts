@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { AuthClaims, Role } from '../shared/types.js';
-import { auth } from './firebase.js';
+import { supabase } from './supabase.js';
 
 export interface AuthUser extends AuthClaims {
   uid: string;
@@ -30,21 +30,27 @@ export async function requireAuth(
       return;
     }
 
-    const decoded = await auth.verifyIdToken(token);
-    const role = decoded.role as Role | undefined;
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data.user) {
+      res.status(401).json({ error: 'Session invalide ou expirée.' });
+      return;
+    }
+
+    const claims = (data.user.app_metadata || {}) as Partial<AuthClaims>;
+    const role = claims.role as Role | undefined;
     if (!role) {
       res.status(403).json({ error: 'Profil non configuré.' });
       return;
     }
 
     req.user = {
-      uid: decoded.uid,
-      email: decoded.email,
+      uid: data.user.id,
+      email: data.user.email,
       role,
-      departement: decoded.departement as string | undefined,
-      faculte: decoded.faculte as string | undefined,
-      groupeIds: decoded.groupeIds as string[] | undefined,
-      moduleIds: decoded.moduleIds as string[] | undefined,
+      departement: claims.departement,
+      faculte: claims.faculte,
+      groupeIds: Array.isArray(claims.groupeIds) ? claims.groupeIds : undefined,
+      moduleIds: Array.isArray(claims.moduleIds) ? claims.moduleIds : undefined,
     };
     next();
   } catch {

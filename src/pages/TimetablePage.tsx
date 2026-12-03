@@ -1,27 +1,48 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
+import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
+import CheckIcon from '@mui/icons-material/Check';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import CloseIcon from '@mui/icons-material/Close';
+import PrintIcon from '@mui/icons-material/Print';
 import PublishIcon from '@mui/icons-material/Publish';
-import type { Session } from '../../shared/types';
+import type {
+  RattrapageRequest,
+  Room,
+  Session,
+  SystemResilienceStatus,
+} from '../../shared/types';
 import { apiFetch, ApiError } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { SessionCard } from '../components/SessionCard';
 import { SessionDialog } from '../components/SessionDialog';
+import { StatusChip } from '../components/StatusChip';
+import { WorkflowTimeline } from '../components/WorkflowTimeline';
+import { SEMESTER } from '../constants';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useSessions } from '../hooks/useSessions';
 import { addDays, formatLongDate, formatMonth, isoDate, mondayOf, weekLabel } from '../utils/date';
-import { SEMESTER } from '../constants';
+import { downloadTimetableIcs } from '../utils/export';
 
 function groupByDay(sessions: Session[]): Map<string, Session[]> {
   const map = new Map<string, Session[]>();
@@ -42,23 +63,125 @@ export function TimetablePage() {
   const [view, setView] = useState<'semaine' | 'semestre'>('semaine');
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingSession, setEditingSession] = useState<Session | null>(null);
   const [publishing, setPublishing] = useState(false);
-  const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' | 'warning' } | null>(null);
+  const [snackbar, setSnackbar] = useState<{
+    message: string;
+    severity: 'success' | 'error' | 'warning';
+  } | null>(null);
 
-  const draftCount = sessions.filter((session) => session.statut === 'brouillon').length;
+  const [rattrapages, setRattrapages] = useState<RattrapageRequest[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [resilience, setResilience] = useState<SystemResilienceStatus>({
+    r13Degraded: false,
+    progresDegraded: false,
+  });
+
+  const [rattTarget, setRattTarget] = useState<Session | null>(null);
+  const [rattJour, setRattJour] = useState('');
+  const [rattDebut, setRattDebut] = useState('14:00');
+  const [rattFin, setRattFin] = useState('15:30');
+  const [rattSalle, setRattSalle] = useState('A101');
+  const [rattMotif, setRattMotif] = useState('');
+  const [rattSubmitting, setRattSubmitting] = useState(false);
+  const [rattError, setRattError] = useState<string | null>(null);
+  const [rattConflicts, setRattConflicts] = useState<{ message: string }[]>([]);
+
+  const loadExtras = useCallback(async () => {
+    try {
+      const [rattList, resStatus, catalog] = await Promise.all([
+        apiFetch<RattrapageRequest[]>('/rattrapages'),
+        apiFetch<SystemResilienceStatus>('/mock/resilience'),
+        apiFetch<{ rooms: Room[] }>('/catalog'),
+      ]);
+      setRattrapages(rattList);
+      setResilience(resStatus);
+      setRooms(catalog.rooms || []);
+    } catch {
+      // Keep page functional even if auxiliary data fails.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadExtras();
+  }, [loadExtras]);
+
+  useRealtimeTableSync(['seances', 'audit_logs'], () => {
+    void loadExtras();
+  });
+
+  const regularDrafts = sessions.filter(
+    (session) => session.statut === 'brouillon' && !session.replacesSeanceId,
+  );
+  const draftCount = regularDrafts.length;
+
+  const visibleSessions = useMemo(
+    () =>
+      sessions.filter(
+        (session) => !(session.statut === 'brouillon' && session.replacesSeanceId),
+      ),
+    [sessions],
+  );
 
   const filtered = useMemo(() => {
-    if (view === 'semestre') return sessions;
+    if (view === 'semestre') return visibleSessions;
     const start = isoDate(weekStart);
     const end = isoDate(addDays(weekStart, 6));
-    return sessions.filter((session) => session.jour >= start && session.jour <= end);
-  }, [sessions, view, weekStart]);
+    return visibleSessions.filter((session) => session.jour >= start && session.jour <= end);
+  }, [visibleSessions, view, weekStart]);
 
   const grouped = useMemo(() => groupByDay(filtered), [filtered]);
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, index) => isoDate(addDays(weekStart, index))),
     [weekStart],
   );
+
+  const w1Steps = useMemo(() => {
+    const latestCreated = visibleSessions
+      .map((s) => s.createdAt)
+      .filter(Boolean)
+      .sort()
+      .pop();
+    const published = visibleSessions.filter(
+      (s) => s.statut === 'publiee' || s.statut === 'rattrapage',
+    );
+    const latestPublished = published
+      .map((s) => s.publishedAt)
+      .filter(Boolean)
+      .sort()
+      .pop();
+
+    const step1Done = visibleSessions.length > 0;
+    const step2Done = published.length > 0 && draftCount === 0;
+    const step2Current = draftCount > 0;
+
+    return [
+      {
+        label: 'Saisie N1 & contrôle conflits / R13',
+        status: (step1Done ? 'done' : 'current') as 'done' | 'current',
+        timestamp: latestCreated,
+        detail: `${visibleSessions.length} séance(s) saisies`,
+      },
+      {
+        label: 'Validation & verrouillage N1',
+        status: (step2Done ? 'done' : step2Current ? 'current' : 'upcoming') as
+          | 'done'
+          | 'current'
+          | 'upcoming',
+        timestamp: latestPublished,
+        detail:
+          draftCount > 0
+            ? `${draftCount} brouillon(s) en attente de publication`
+            : `${published.length} séance(s) publiée(s) et verrouillée(s)`,
+      },
+      {
+        label: 'Notifications & vues personnalisées',
+        status: (published.length > 0 ? 'done' : 'upcoming') as 'done' | 'upcoming',
+        timestamp: latestPublished,
+        detail: 'Étudiants et enseignants notifiés en temps réel',
+      },
+    ];
+  }, [visibleSessions, draftCount]);
 
   async function publish() {
     setPublishing(true);
@@ -71,6 +194,7 @@ export function TimetablePage() {
         message: `EDT publié et verrouillé : ${result.published} séance(s).`,
         severity: 'success',
       });
+      await loadExtras();
     } catch (err) {
       const message =
         err instanceof ApiError
@@ -81,6 +205,78 @@ export function TimetablePage() {
       setSnackbar({ message, severity: 'error' });
     } finally {
       setPublishing(false);
+    }
+  }
+
+  function openRattrapageDialog(session: Session) {
+    setRattTarget(session);
+    const nextDay = isoDate(addDays(new Date(`${session.jour}T12:00:00`), 1));
+    setRattJour(nextDay);
+    setRattDebut('14:00');
+    setRattFin('15:30');
+    setRattSalle(session.salleCode || rooms.find((r) => r.statut === 'disponible')?.code || 'A101');
+    setRattMotif('');
+    setRattError(null);
+    setRattConflicts([]);
+  }
+
+  async function submitRattrapage(event: FormEvent) {
+    event.preventDefault();
+    if (!rattTarget) return;
+    setRattSubmitting(true);
+    setRattError(null);
+    setRattConflicts([]);
+    try {
+      await apiFetch(`/sessions/${rattTarget.id}/rattrapage`, {
+        method: 'POST',
+        body: JSON.stringify({
+          jour: rattJour,
+          creneau: { debut: rattDebut, fin: rattFin },
+          salleCode: rattSalle,
+          motif: rattMotif,
+        }),
+      });
+      setRattTarget(null);
+      setSnackbar({
+        message: 'Demande de rattrapage transmise au chef de département (N1).',
+        severity: 'success',
+      });
+      await loadExtras();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setRattError(err.message);
+        const details = err.details as { conflicts?: { message: string }[] } | undefined;
+        setRattConflicts(details?.conflicts || []);
+      } else {
+        setRattError(err instanceof Error ? err.message : 'Proposition impossible.');
+      }
+    } finally {
+      setRattSubmitting(false);
+    }
+  }
+
+  async function decideRatt(id: string, decision: 'confirmee' | 'refusee') {
+    try {
+      await apiFetch(`/rattrapages/${id}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          motif: decision === 'confirmee' ? 'Validé par N1' : 'Créneau refusé par N1',
+        }),
+      });
+      setSnackbar({
+        message:
+          decision === 'confirmee'
+            ? 'Rattrapage confirmé, séance publiée et utilisateurs notifiés.'
+            : 'Proposition de rattrapage refusée.',
+        severity: decision === 'confirmee' ? 'success' : 'warning',
+      });
+      await loadExtras();
+    } catch (err) {
+      setSnackbar({
+        message: err instanceof Error ? err.message : 'Décision impossible.',
+        severity: 'error',
+      });
     }
   }
 
@@ -101,7 +297,7 @@ export function TimetablePage() {
         title="Emploi du temps"
         subtitle="Semestre 1 — 2026/2027 · les brouillons sont invisibles au-delà du département"
         actions={
-          <>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap className="no-print">
             <ToggleButtonGroup
               size="small"
               exclusive
@@ -111,9 +307,33 @@ export function TimetablePage() {
               <ToggleButton value="semaine">Semaine</ToggleButton>
               <ToggleButton value="semestre">Semestre</ToggleButton>
             </ToggleButtonGroup>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<CalendarTodayIcon />}
+              onClick={() => downloadTimetableIcs(visibleSessions)}
+              disabled={visibleSessions.length === 0}
+            >
+              Export iCal (.ics)
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<PrintIcon />}
+              onClick={() => window.print()}
+            >
+              Imprimer / PDF
+            </Button>
             {role === 'N1' && (
               <>
-                <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+                <Button
+                  variant="outlined"
+                  startIcon={<AddIcon />}
+                  onClick={() => {
+                    setEditingSession(null);
+                    setDialogOpen(true);
+                  }}
+                >
                   Nouvelle séance
                 </Button>
                 <Button
@@ -126,9 +346,20 @@ export function TimetablePage() {
                 </Button>
               </>
             )}
-          </>
+          </Stack>
         }
       />
+
+      {resilience.r13Degraded && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Mode dégradé actif : le service externe R13 Salles ne répond pas. La disponibilité est
+          vérifiée sur le cache local avec traçabilité.
+        </Alert>
+      )}
+
+      <Box sx={{ mb: 2 }}>
+        <WorkflowTimeline title="Workflow W1 — Publication et verrouillage de l’EDT" steps={w1Steps} />
+      </Box>
 
       {role === 'N1' && draftCount > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -136,15 +367,15 @@ export function TimetablePage() {
         </Alert>
       )}
       {role === 'N1' && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Les séances publiées sont verrouillées : une modification passe par un rattrapage ou un
-          remplacement lié.
+        <Alert severity="info" sx={{ mb: 2 }} className="no-print">
+          Les séances publiées sont verrouillées : toute modification passe par une demande de
+          rattrapage ou de remplacement.
         </Alert>
       )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {view === 'semaine' && (
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }} className="no-print">
           <Button size="small" startIcon={<ChevronLeftIcon />} onClick={() => setWeekStart((date) => addDays(date, -7))}>
             Précédente
           </Button>
@@ -190,7 +421,16 @@ export function TimetablePage() {
                     }}
                   >
                     {list.map((session) => (
-                      <SessionCard key={session.id} session={session} role={role || 'A1'} />
+                      <SessionCard
+                        key={session.id}
+                        session={session}
+                        role={role || 'A1'}
+                        onEditDraft={(s) => {
+                          setEditingSession(s);
+                          setDialogOpen(true);
+                        }}
+                        onProposeRattrapage={openRattrapageDialog}
+                      />
                     ))}
                   </Box>
                 )}
@@ -219,7 +459,16 @@ export function TimetablePage() {
                       }}
                     >
                       {list.map((session) => (
-                        <SessionCard key={session.id} session={session} role={role || 'A1'} />
+                        <SessionCard
+                          key={session.id}
+                          session={session}
+                          role={role || 'A1'}
+                          onEditDraft={(s) => {
+                            setEditingSession(s);
+                            setDialogOpen(true);
+                          }}
+                          onProposeRattrapage={openRattrapageDialog}
+                        />
                       ))}
                     </Box>
                   </Box>
@@ -230,11 +479,201 @@ export function TimetablePage() {
         </Stack>
       )}
 
+      {rattrapages.length > 0 && (
+        <Box sx={{ mt: 4 }} className="no-print">
+          <Typography variant="h2" sx={{ mb: 2 }}>
+            Demandes de rattrapage et remplacement (Workflow W4)
+          </Typography>
+          <Stack spacing={2}>
+            {rattrapages.map((item) => (
+              <Card key={item.id}>
+                <CardContent>
+                  <Stack spacing={1.5}>
+                    <Stack
+                      direction={{ xs: 'column', md: 'row' }}
+                      justifyContent="space-between"
+                      spacing={1}
+                      alignItems={{ xs: 'flex-start', md: 'center' }}
+                    >
+                      <Box>
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                          <Typography variant="h3">
+                            {item.moduleIntitule} · {item.groupeLibelle}
+                          </Typography>
+                          <StatusChip
+                            value={
+                              item.statut === 'confirmee'
+                                ? 'rattrapage'
+                                : item.statut === 'refusee'
+                                  ? 'refuse'
+                                  : 'en_attente'
+                            }
+                          />
+                        </Stack>
+                        <Typography variant="body2" color="text.secondary">
+                          {item.enseignantNom} · Créneau proposé : {formatLongDate(item.jour)} ({item.creneau.debut}–{item.creneau.fin}) · {item.salleLibelle}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Motif : {item.motif}
+                        </Typography>
+                      </Box>
+                      {role === 'N1' && item.statut === 'en_attente' && (
+                        <Stack direction="row" spacing={1}>
+                          <Button
+                            size="small"
+                            variant="contained"
+                            color="success"
+                            startIcon={<CheckIcon />}
+                            onClick={() => void decideRatt(item.id, 'confirmee')}
+                          >
+                            Confirmer
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="error"
+                            startIcon={<CloseIcon />}
+                            onClick={() => void decideRatt(item.id, 'refusee')}
+                          >
+                            Refuser
+                          </Button>
+                        </Stack>
+                      )}
+                    </Stack>
+                    <WorkflowTimeline
+                      steps={[
+                        {
+                          label: 'Absence signalée & créneau proposé',
+                          status: 'done',
+                          timestamp: item.createdAt,
+                        },
+                        {
+                          label: 'Vérification conflits/R13 & validation N1',
+                          status:
+                            item.statut === 'confirmee'
+                              ? 'done'
+                              : item.statut === 'refusee'
+                                ? 'error'
+                                : 'current',
+                          timestamp: item.decidedAt,
+                          detail: item.decisionMotif,
+                        },
+                        {
+                          label: 'Notifications & publication EDT',
+                          status: item.statut === 'confirmee' ? 'done' : 'upcoming',
+                          timestamp: item.statut === 'confirmee' ? item.decidedAt : null,
+                        },
+                      ]}
+                    />
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+          </Stack>
+        </Box>
+      )}
+
       <SessionDialog
         open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        onCreated={() => setSnackbar({ message: 'Brouillon créé. Publiez l’EDT pour le rendre visible.', severity: 'success' })}
+        editingSession={editingSession}
+        onClose={() => {
+          setDialogOpen(false);
+          setEditingSession(null);
+        }}
+        onCreated={(mode) =>
+          setSnackbar({
+            message:
+              mode === 'edit'
+                ? 'Brouillon mis à jour.'
+                : 'Brouillon créé. Publiez l’EDT pour le rendre visible.',
+            severity: 'success',
+          })
+        }
       />
+
+      <Dialog open={Boolean(rattTarget)} onClose={() => setRattTarget(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Signaler une absence & proposer un rattrapage</DialogTitle>
+        <DialogContent>
+          <Stack component="form" spacing={2} onSubmit={submitRattrapage} sx={{ mt: 1 }}>
+            {rattTarget && (
+              <Alert severity="info">
+                Séance remplacée : {rattTarget.moduleIntitule} ({rattTarget.groupeLibelle}) du{' '}
+                {formatLongDate(rattTarget.jour)}
+              </Alert>
+            )}
+            {rattError && <Alert severity="error">{rattError}</Alert>}
+            {rattConflicts.length > 0 && (
+              <Alert severity="warning">
+                {rattConflicts.map((c, idx) => (
+                  <div key={idx}>{c.message}</div>
+                ))}
+              </Alert>
+            )}
+            <TextField
+              label="Date de rattrapage"
+              type="date"
+              value={rattJour}
+              onChange={(e) => setRattJour(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              required
+              fullWidth
+            />
+            <Stack direction="row" spacing={2}>
+              <TextField
+                label="Début"
+                type="time"
+                value={rattDebut}
+                onChange={(e) => setRattDebut(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                required
+                fullWidth
+              />
+              <TextField
+                label="Fin"
+                type="time"
+                value={rattFin}
+                onChange={(e) => setRattFin(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                required
+                fullWidth
+              />
+            </Stack>
+            <TextField
+              select
+              label="Salle souhaitée (vérifiée R13)"
+              value={rattSalle}
+              onChange={(e) => setRattSalle(e.target.value)}
+              required
+              fullWidth
+            >
+              {rooms.map((room) => (
+                <MenuItem key={room.code} value={room.code}>
+                  {room.code} — {room.batiment}
+                  {room.statut === 'maintenance' ? ' (maintenance)' : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="Motif d’absence / commentaire"
+              value={rattMotif}
+              onChange={(e) => setRattMotif(e.target.value)}
+              placeholder="Ex. Mission scientifique — rattrapage proposé"
+              multiline
+              minRows={2}
+              required
+              fullWidth
+            />
+            <DialogActions sx={{ px: 0 }}>
+              <Button onClick={() => setRattTarget(null)} disabled={rattSubmitting}>
+                Annuler
+              </Button>
+              <Button type="submit" variant="contained" disabled={rattSubmitting}>
+                {rattSubmitting ? 'Envoi…' : 'Proposer le rattrapage'}
+              </Button>
+            </DialogActions>
+          </Stack>
+        </DialogContent>
+      </Dialog>
 
       <Snackbar
         open={Boolean(snackbar)}

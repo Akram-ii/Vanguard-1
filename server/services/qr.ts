@@ -2,9 +2,9 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import QRCode from 'qrcode';
 import type { AuthUser } from '../auth.js';
 import type { Presence, PresenceValidation, Session } from '../../shared/types.js';
-import { db } from '../firebase.js';
+import { mapPresence, supabase } from '../supabase.js';
 import { canRecordAttendance } from '../rbac.js';
-import { HttpError, sessionEnd, withId } from '../utils.js';
+import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
 import { getSession } from './sessions.js';
@@ -133,13 +133,21 @@ export async function scanQr(
   }
   assertScanWindow(session);
 
-  const userSnap = await db.collection('users').doc(actor.uid).get();
-  const nom = String(userSnap.data()?.nom || actor.email || 'Étudiant');
+  const { data: userRow } = await supabase
+    .from('users')
+    .select('nom')
+    .eq('id', actor.uid)
+    .maybeSingle();
+  const nom = String(userRow?.nom || actor.email || 'Étudiant');
   const presenceId = `${session.id}_${actor.uid}`;
-  const presenceRef = db.collection('presences').doc(presenceId);
-  const existing = await presenceRef.get();
-  if (existing.exists) {
-    const presence = withId<Presence>(existing.id, existing.data());
+
+  const { data: existingRow } = await supabase
+    .from('presences')
+    .select('*')
+    .eq('id', presenceId)
+    .maybeSingle();
+  if (existingRow) {
+    const presence = mapPresence(existingRow);
     if (presence.mode === 'qr' && presence.validation === 'en_attente') {
       return { presence, session, duplicate: true };
     }
@@ -163,18 +171,38 @@ export async function scanQr(
     faculte: session.faculte,
   };
 
-  try {
-    await presenceRef.create(presence);
-  } catch (error) {
-    // Two scans can race; the deterministic id makes one of them idempotent.
-    const raced = await presenceRef.get();
-    if (raced.exists) {
-      const racedPresence = withId<Presence>(raced.id, raced.data());
-      if (racedPresence.mode === 'qr' && racedPresence.validation === 'en_attente') {
-        return { presence: racedPresence, session, duplicate: true };
+  const { error: insertError } = await supabase.from('presences').insert({
+    id: presenceId,
+    seance_id: session.id,
+    etudiant_id: actor.uid,
+    etudiant_nom: nom,
+    statut: 'present',
+    mode: 'qr',
+    validation: 'en_attente',
+    horodatage,
+    module_id: session.moduleId,
+    groupe_id: session.groupeId,
+    enseignant_id: session.enseignantId,
+    departement: session.departement,
+    faculte: session.faculte,
+  });
+
+  if (insertError) {
+    if (insertError.code === '23505') {
+      const { data: raced } = await supabase
+        .from('presences')
+        .select('*')
+        .eq('id', presenceId)
+        .maybeSingle();
+      if (raced) {
+        const racedPresence = mapPresence(raced);
+        if (racedPresence.mode === 'qr' && racedPresence.validation === 'en_attente') {
+          return { presence: racedPresence, session, duplicate: true };
+        }
+        throw new HttpError(409, 'Une présence a déjà été enregistrée pour cette séance.');
       }
     }
-    throw error;
+    throw new HttpError(500, insertError.message);
   }
 
   await writeAudit({
@@ -203,23 +231,33 @@ export async function validateQrScan(params: {
     throw new HttpError(409, 'L’appel est déjà clôturé.');
   }
 
-  const ref = db.collection('presences').doc(`${sessionId}_${etudiantId}`);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpError(404, 'Scan introuvable.');
-  const presence = withId<Presence>(snap.id, snap.data());
+  const presenceId = `${sessionId}_${etudiantId}`;
+  const { data: existingRow, error: fetchError } = await supabase
+    .from('presences')
+    .select('*')
+    .eq('id', presenceId)
+    .maybeSingle();
+  if (fetchError) throw new HttpError(500, fetchError.message);
+  if (!existingRow) throw new HttpError(404, 'Scan introuvable.');
+  const presence = mapPresence(existingRow);
   if (presence.mode !== 'qr' || presence.validation !== 'en_attente') {
     throw new HttpError(409, 'Ce scan a déjà été traité.');
   }
 
   const now = new Date().toISOString();
-  const patch = {
-    statut: decision === 'validee' ? 'present' : 'absent',
-    validation: decision,
-    valideeAt: now,
-    valideePar: actor.uid,
-  } as const;
-  await ref.set(patch, { merge: true });
-  const updated = { ...presence, ...patch };
+  const nextStatut = decision === 'validee' ? 'present' : 'absent';
+  const { data: updatedRow, error: updateError } = await supabase
+    .from('presences')
+    .update({
+      statut: nextStatut,
+      validation: decision,
+      validee_at: now,
+      validee_par: actor.uid,
+    })
+    .eq('id', presenceId)
+    .select('*')
+    .single();
+  if (updateError) throw new HttpError(500, updateError.message);
 
   await notifyUser(
     etudiantId,
@@ -241,5 +279,5 @@ export async function validateQrScan(params: {
     entiteId: sessionId,
     metadata: { etudiantId, presenceId: presence.id },
   });
-  return updated;
+  return mapPresence(updatedRow);
 }

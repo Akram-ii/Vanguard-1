@@ -9,6 +9,7 @@ import { AttendancePage } from './pages/AttendancePage';
 import { StudentAbsencesPage } from './pages/StudentAbsencesPage';
 import { JustificationsPage } from './pages/JustificationsPage';
 import { ResourcesPage } from './pages/ResourcesPage';
+import { AuditPage } from './pages/AuditPage';
 import { LoginPage } from './pages/LoginPage';
 import { ScanPage } from './pages/ScanPage';
 
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="mes-absences" element={<StudentAbsencesPage />} />
         <Route path="justificatifs" element={<JustificationsPage />} />
         <Route path="ressources" element={<ResourcesPage />} />
+        <Route path="audit" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

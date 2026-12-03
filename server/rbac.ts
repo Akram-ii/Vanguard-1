@@ -44,12 +44,22 @@ export function canManageModule(user: AuthUser, module: Module): boolean {
 
 export function canReadResource(
   user: AuthUser,
-  resource: { departement: string; faculte: string; moduleId: string; audienceGroupeId?: string | null },
+  resource: {
+    departement: string;
+    faculte: string;
+    moduleId: string;
+    audienceGroupeId?: string | null;
+    auteurId?: string;
+  },
 ): boolean {
   if (user.role === 'N3') return true;
   if (user.role === 'N1') return user.departement === resource.departement;
   if (user.role === 'N2') return user.faculte === resource.faculte;
-  if (user.role === 'A1' || user.role === 'A2') {
+  if (user.role === 'A2') {
+    if (resource.auteurId && resource.auteurId === user.uid) return true;
+    return (user.moduleIds || []).includes(resource.moduleId);
+  }
+  if (user.role === 'A1') {
     const moduleAllowed = (user.moduleIds || []).includes(resource.moduleId);
     const groupAllowed =
       !resource.audienceGroupeId ||

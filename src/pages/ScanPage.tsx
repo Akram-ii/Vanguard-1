@@ -16,13 +16,11 @@ import HourglassTopIcon from '@mui/icons-material/HourglassTop';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import SchoolIcon from '@mui/icons-material/School';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
-import { doc, onSnapshot } from 'firebase/firestore';
 import type { Presence, Session } from '../../shared/types';
 import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
-import { db } from '../firebase';
+import { mapPresenceRow, supabase } from '../supabase';
 import { formatLongDate } from '../utils/date';
-import { withId } from '../utils/firestore';
 
 type ScanState = 'saisie' | 'envoi' | 'en_attente' | 'validee' | 'refusee' | 'erreur';
 
@@ -42,18 +40,46 @@ export function ScanPage() {
 
   useEffect(() => {
     if (!result) return;
-    const unsubscribe = onSnapshot(
-      doc(db, 'presences', result.presence.id),
-      (snapshot) => {
-        if (!snapshot.exists()) return;
-        const presence = withId<Presence>(snapshot.id, snapshot.data());
-        if (presence.validation === 'validee') setState('validee');
-        if (presence.validation === 'refusee') setState('refusee');
-        if (presence.validation === 'en_attente') setState('en_attente');
-      },
-      () => undefined,
-    );
-    return unsubscribe;
+    let active = true;
+    const presenceId = result.presence.id;
+
+    const applyPresence = (presence: Presence) => {
+      if (!active) return;
+      if (presence.validation === 'validee') setState('validee');
+      if (presence.validation === 'refusee') setState('refusee');
+      if (presence.validation === 'en_attente') setState('en_attente');
+    };
+
+    supabase
+      .from('presences')
+      .select('*')
+      .eq('id', presenceId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) applyPresence(mapPresenceRow(data));
+      });
+
+    const channel = supabase
+      .channel(`presence:${presenceId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'presences',
+          filter: `id=eq.${presenceId}`,
+        },
+        (payload) => {
+          if (payload.eventType === 'DELETE') return;
+          applyPresence(mapPresenceRow(payload.new as Record<string, unknown>));
+        },
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
   }, [result]);
 
   async function submit() {
@@ -127,7 +153,7 @@ export function ScanPage() {
                 </Stack>
                 <Typography color="text.secondary">
                   {profile?.nom ? `Bonjour ${profile.nom}. ` : ''}
-                  Votre identité est lue depuis votre compte Firebase. Aucun nom n’est saisi
+                  Votre identité est lue depuis votre compte Supabase. Aucun nom n’est saisi
                   dans cette page.
                 </Typography>
                 {session && (
@@ -201,7 +227,7 @@ export function ScanPage() {
                 <Divider />
                 <Typography variant="caption" color="text.secondary">
                   Un QR partagé ne crée pas de présence pour un autre étudiant : le serveur
-                  utilise uniquement le jeton Firebase du compte connecté et l’enseignant doit
+                  utilise uniquement le jeton Supabase du compte connecté et l’enseignant doit
                   valider chaque demande.
                 </Typography>
               </Stack>

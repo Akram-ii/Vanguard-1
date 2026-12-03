@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Accordion from '@mui/material/Accordion';
 import AccordionDetails from '@mui/material/AccordionDetails';
 import AccordionSummary from '@mui/material/AccordionSummary';
@@ -9,20 +9,31 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
+import Collapse from '@mui/material/Collapse';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
 import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
+import BarChartIcon from '@mui/icons-material/BarChart';
 import DownloadIcon from '@mui/icons-material/Download';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import FolderIcon from '@mui/icons-material/Folder';
 import HistoryIcon from '@mui/icons-material/History';
+import MenuBookIcon from '@mui/icons-material/MenuBook';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import SchoolIcon from '@mui/icons-material/School';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import type {
   Group,
@@ -36,7 +47,7 @@ import type {
 import { apiFetch, downloadWithAuth } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
-import { formatLongDate } from '../utils/date';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 
 interface Catalog {
   modules: (Module & { id: string })[];
@@ -63,6 +74,8 @@ export function ResourcesPage() {
   const { role, claims } = useAuth();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [moduleId, setModuleId] = useState('');
+  const [openSpecialities, setOpenSpecialities] = useState<Record<string, boolean>>({});
+  const [openLevels, setOpenLevels] = useState<Record<string, boolean>>({});
   const [resources, setResources] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,36 +96,98 @@ export function ResourcesPage() {
 
   const canUpload = role === 'A2' && (claims?.moduleIds || []).includes(moduleId);
 
-  useEffect(() => {
-    apiFetch<Catalog>('/catalog')
-      .then((data) => {
-        setCatalog(data);
-        if (data.modules.length) setModuleId((current) => current || data.modules[0].id);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Catalogue indisponible.'));
+  const loadCatalog = useCallback(async () => {
+    try {
+      const data = await apiFetch<Catalog>('/catalog');
+      setCatalog(data);
+      if (data.modules.length) {
+        setModuleId((current) => current || data.modules[0].id);
+        setOpenSpecialities((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
+          const next: Record<string, boolean> = {};
+          for (const mod of data.modules) next[mod.specialite] = true;
+          return next;
+        });
+        setOpenLevels((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
+          const next: Record<string, boolean> = {};
+          for (const mod of data.modules) next[`${mod.specialite}::${mod.niveau}`] = true;
+          return next;
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Catalogue indisponible.');
+    }
   }, []);
 
-  const loadResources = useCallback(async () => {
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  const loadResources = useCallback(async (silent = false) => {
     if (!moduleId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
-      setResources(await apiFetch<Resource[]>(`/resources?moduleId=${encodeURIComponent(moduleId)}`));
+      const items = await apiFetch<Resource[]>(`/resources?moduleId=${encodeURIComponent(moduleId)}`);
+      setResources(items);
+      if (items.length) {
+        setDirectId((current) =>
+          current === 'RESS-M2-TD-G1' && !items.some((r) => r.id === current)
+            ? items[0].id
+            : current,
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de charger les ressources.');
       setResources([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [moduleId]);
 
   useEffect(() => {
-    void loadResources();
+    void loadResources(false);
   }, [loadResources]);
 
-  async function refreshCatalogAndResources() {
-    await loadResources();
-  }
+  useRealtimeTableSync(
+    ['ressources', 'ressource_versions', 'modules', 'groupes'],
+    () => {
+      void loadCatalog();
+      void loadResources(true);
+      if (detail?.resource.id) {
+        apiFetch<{ resource: Resource; versions: ResourceVersion[] }>(`/resources/${detail.resource.id}`)
+          .then(setDetail)
+          .catch(() => undefined);
+      }
+    },
+  );
+
+  // Tree hierarchy: Spécialité -> Niveau -> Module (R-02)
+  const moduleTree = useMemo(() => {
+    const tree = new Map<string, Map<string, (Module & { id: string })[]>>();
+    for (const mod of catalog?.modules || []) {
+      const levels = tree.get(mod.specialite) || new Map<string, (Module & { id: string })[]>();
+      const list = levels.get(mod.niveau) || [];
+      list.push(mod);
+      levels.set(mod.niveau, list);
+      tree.set(mod.specialite, levels);
+    }
+    return tree;
+  }, [catalog?.modules]);
+
+  const selectedModule = catalog?.modules.find((module) => module.id === moduleId);
+  const eligibleGroups = useMemo(
+    () =>
+      (catalog?.groups || []).filter(
+        (group) => !selectedModule || group.departement === selectedModule.departement,
+      ),
+    [catalog?.groups, selectedModule],
+  );
+  const totalDownloads = useMemo(
+    () => resources.reduce((sum, r) => sum + (r.telechargements || 0), 0),
+    [resources],
+  );
 
   async function submitUpload(event: FormEvent) {
     event.preventDefault();
@@ -131,8 +206,8 @@ export function ResourcesPage() {
       setFile(null);
       setUploadTitle('');
       setAudienceGroupeId('');
-      setSnackbar('Ressource déposée. Les étudiants autorisés la voient immédiatement.');
-      await refreshCatalogAndResources();
+      setSnackbar('Ressource déposée. Elle est visible immédiatement pour vous et les étudiants autorisés.');
+      await loadResources(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dépôt impossible.');
     } finally {
@@ -154,7 +229,7 @@ export function ResourcesPage() {
       setVersionFile(null);
       setVersionComment('');
       setSnackbar('Nouvelle version publiée.');
-      await refreshCatalogAndResources();
+      await loadResources(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Versionnement impossible.');
     } finally {
@@ -181,7 +256,7 @@ export function ResourcesPage() {
         `/resources/${resource.id}/download${versionId ? `?version=${versionId}` : ''}`,
         `${resource.intitule}.${resource.fichierNom.split('.').pop() || 'bin'}`,
       );
-      await loadResources();
+      await loadResources(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Téléchargement impossible.';
       setDirectError(message);
@@ -199,13 +274,11 @@ export function ResourcesPage() {
     }
   }
 
-  const selectedModule = catalog?.modules.find((module) => module.id === moduleId);
-
   return (
     <>
       <PageHeader
         title="Ressources pédagogiques"
-        subtitle="Fichiers stockés sur le serveur Express, hors racine web, et servis uniquement après contrôle RBAC."
+        subtitle="Arborescence Spécialité → Niveau → Module · contrôle d’accès RBAC serveur et versionnement."
         actions={
           canUpload ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setUploadOpen(true)}>
@@ -217,42 +290,149 @@ export function ResourcesPage() {
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '300px minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
-        <Card>
-          <CardContent>
-            <Typography variant="h3" gutterBottom>
-              Modules
-            </Typography>
-            <TextField
-              select
-              fullWidth
-              size="small"
-              label="Choisir un module"
-              value={moduleId}
-              onChange={(event) => setModuleId(event.target.value)}
-              sx={{ mb: 2 }}
-            >
-              {(catalog?.modules || []).map((module) => (
-                <MenuItem key={module.id} value={module.id}>
-                  {module.id} — {module.intitule}
-                </MenuItem>
-              ))}
-            </TextField>
-            {selectedModule && (
-              <Stack spacing={1}>
-                <Typography variant="body2" color="text.secondary">
-                  {selectedModule.specialite} · {selectedModule.niveau}
-                </Typography>
-                <Chip label={selectedModule.departement} size="small" variant="outlined" />
-                <Typography variant="caption" color="text.secondary">
-                  Seuil d’absence : {Math.round(selectedModule.seuilAbsence * 100)} %
-                </Typography>
-              </Stack>
-            )}
-          </CardContent>
-        </Card>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '330px minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
+        <Stack spacing={2}>
+          <Card>
+            <CardContent>
+              <Typography variant="h3" gutterBottom>
+                Arborescence des modules
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                Spécialité → Niveau → Module
+              </Typography>
+              <List dense disablePadding>
+                {[...moduleTree.entries()].map(([specialite, levels]) => {
+                  const specOpen = Boolean(openSpecialities[specialite]);
+                  return (
+                    <Box key={specialite}>
+                      <ListItemButton
+                        onClick={() =>
+                          setOpenSpecialities((prev) => ({ ...prev, [specialite]: !specOpen }))
+                        }
+                        sx={{ borderRadius: 1.5 }}
+                      >
+                        <ListItemIcon sx={{ minWidth: 32 }}>
+                          <FolderIcon fontSize="small" color="primary" />
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={specialite}
+                          primaryTypographyProps={{ fontWeight: 700, variant: 'body2' }}
+                        />
+                        {specOpen ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                      </ListItemButton>
+                      <Collapse in={specOpen} timeout="auto" unmountOnExit>
+                        <List dense disablePadding sx={{ pl: 2 }}>
+                          {[...levels.entries()].map(([niveau, mods]) => {
+                            const levelKey = `${specialite}::${niveau}`;
+                            const levelOpen = Boolean(openLevels[levelKey]);
+                            return (
+                              <Box key={levelKey}>
+                                <ListItemButton
+                                  onClick={() =>
+                                    setOpenLevels((prev) => ({ ...prev, [levelKey]: !levelOpen }))
+                                  }
+                                  sx={{ borderRadius: 1.5 }}
+                                >
+                                  <ListItemIcon sx={{ minWidth: 30 }}>
+                                    <SchoolIcon fontSize="small" color="secondary" />
+                                  </ListItemIcon>
+                                  <ListItemText
+                                    primary={niveau}
+                                    primaryTypographyProps={{ fontWeight: 600, variant: 'body2' }}
+                                  />
+                                  {levelOpen ? (
+                                    <ExpandLessIcon fontSize="small" />
+                                  ) : (
+                                    <ExpandMoreIcon fontSize="small" />
+                                  )}
+                                </ListItemButton>
+                                <Collapse in={levelOpen} timeout="auto" unmountOnExit>
+                                  <List dense disablePadding sx={{ pl: 2 }}>
+                                    {mods.map((mod) => (
+                                      <ListItemButton
+                                        key={mod.id}
+                                        selected={moduleId === mod.id}
+                                        onClick={() => setModuleId(mod.id)}
+                                        sx={{ borderRadius: 1.5, mb: 0.25 }}
+                                      >
+                                        <ListItemIcon sx={{ minWidth: 28 }}>
+                                          <MenuBookIcon fontSize="small" />
+                                        </ListItemIcon>
+                                        <ListItemText
+                                          primary={`${mod.id} — ${mod.intitule}`}
+                                          primaryTypographyProps={{ variant: 'body2' }}
+                                        />
+                                      </ListItemButton>
+                                    ))}
+                                  </List>
+                                </Collapse>
+                              </Box>
+                            );
+                          })}
+                        </List>
+                      </Collapse>
+                    </Box>
+                  );
+                })}
+              </List>
+
+              {selectedModule && (
+                <>
+                  <Divider sx={{ my: 2 }} />
+                  <Stack spacing={1}>
+                    <Typography variant="body2" color="text.secondary">
+                      {selectedModule.specialite} · {selectedModule.niveau}
+                    </Typography>
+                    <Chip label={selectedModule.departement} size="small" variant="outlined" />
+                    <Typography variant="caption" color="text.secondary">
+                      Seuil d’absence : {Math.round(selectedModule.seuilAbsence * 100)} %
+                    </Typography>
+                  </Stack>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent>
+              <Typography variant="h3" gutterBottom>
+                CEIL — Langues (Bonus)
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Accès aux ressources linguistiques du Centre d’Enseignement Intensif des Langues.
+              </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                endIcon={<OpenInNewIcon />}
+                component="a"
+                href="https://www.univ-alger.dz/"
+                target="_blank"
+                rel="noopener noreferrer"
+                fullWidth
+              >
+                Ouvrir les ressources CEIL
+              </Button>
+            </CardContent>
+          </Card>
+        </Stack>
 
         <Box>
+          {(role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
+            <Card sx={{ mb: 2 }}>
+              <CardContent>
+                <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <BarChartIcon color="primary" />
+                  <Typography fontWeight={700}>
+                    Statistiques du module ({selectedModule?.id || '—'}) :
+                  </Typography>
+                  <Chip label={`${resources.length} ressource(s)`} size="small" color="primary" variant="outlined" />
+                  <Chip label={`${totalDownloads} téléchargement(s) cumulés`} size="small" color="secondary" variant="outlined" />
+                </Stack>
+              </CardContent>
+            </Card>
+          )}
+
           {loading ? (
             <Box sx={{ display: 'grid', placeItems: 'center', py: 8 }}>
               <CircularProgress />
@@ -321,7 +501,7 @@ export function ResourcesPage() {
             <AccordionDetails>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 Testez l’accès à une ressource par son identifiant, comme le ferait un autre profil.
-                Le serveur vérifie les claims Firebase, pas seulement l’interface.
+                Le serveur vérifie les claims Supabase, pas seulement l’interface.
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <TextField
@@ -376,7 +556,7 @@ export function ResourcesPage() {
               fullWidth
             >
               <MenuItem value="">Tous les groupes du module</MenuItem>
-              {(catalog?.groups || []).map((group) => (
+              {eligibleGroups.map((group) => (
                 <MenuItem key={group.id} value={group.id}>
                   {group.libelle}
                 </MenuItem>

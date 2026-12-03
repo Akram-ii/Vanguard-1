@@ -17,7 +17,6 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import type { DemoAccount } from '../../shared/types';
 import { DEMO_ACCOUNTS } from '../constants';
 import { useAuth } from '../auth/AuthProvider';
-import { USING_EMULATORS } from '../firebase';
 
 const ROLE_LABEL: Record<string, string> = {
   A1: 'Étudiant',
@@ -44,7 +43,7 @@ export function LoginPage() {
       setError(
         err instanceof Error
           ? err.message
-          : 'Connexion impossible. Vérifiez que les émulateurs et le seed sont lancés.',
+          : 'Connexion impossible. Vérifiez que Supabase et le seed sont configurés.',
       );
     } finally {
       setSubmitting(null);
@@ -71,7 +70,7 @@ export function LoginPage() {
                     Portail Universitaire
                   </Typography>
                   <Typography color="text.secondary" fontWeight={600}>
-                    R2 Pédagogie · prototype hackathon
+                    R2 Pédagogie · Supabase SQL &amp; Realtime
                   </Typography>
                 </Box>
               </Stack>
@@ -92,7 +91,7 @@ export function LoginPage() {
               <Card sx={{ maxWidth: 520 }}>
                 <CardContent>
                   <Typography variant="h3" gutterBottom>
-                    Connexion de démonstration
+                    Connexion
                   </Typography>
                   <Stack component="form" spacing={2} onSubmit={onSubmit}>
                     <TextField
@@ -122,9 +121,7 @@ export function LoginPage() {
                       {submitting ? 'Connexion…' : 'Se connecter'}
                     </Button>
                     <Typography variant="caption" color="text.secondary">
-                      {USING_EMULATORS
-                        ? 'Mode local : Firebase Auth et Firestore sont connectés aux émulateurs. Lancez « npm run demo » puis « npm run seed ».'
-                        : 'Environnement Firebase configuré.'}
+                      Authentification et temps réel propulsés par Supabase.
                     </Typography>
                   </Stack>
                 </CardContent>
@@ -134,11 +131,11 @@ export function LoginPage() {
 
           <Box>
             <Typography variant="h3" sx={{ mb: 2 }}>
-              Comptes de démonstration
+              Accès rapide (comptes configurés)
             </Typography>
             <Typography color="text.secondary" sx={{ mb: 3 }}>
-              Mot de passe commun : <strong>Demo123!</strong>. Cliquez sur un profil pour
-              entrer directement.
+              Connectez-vous avec n’importe quel compte Supabase Auth ci-contre, ou cliquez sur
+              un profil pré-configuré (mot de passe : <strong>Demo123!</strong>).
             </Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
               {DEMO_ACCOUNTS.map((account) => (

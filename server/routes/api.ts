@@ -6,18 +6,30 @@ import multer from 'multer';
 import { z } from 'zod';
 import type { AuthUser } from '../auth.js';
 import { requireAuth } from '../auth.js';
-import type { Group, Module, Session, UserProfile } from '../../shared/types.js';
-import { db } from '../firebase.js';
-import { canReadResource } from '../rbac.js';
+import type { Group, Module, Room, UserProfile } from '../../shared/types.js';
+import {
+  mapGroup,
+  mapModule,
+  mapRoom,
+  mapSession,
+  mapUserProfile,
+  supabase,
+} from '../supabase.js';
 import {
   attendanceSchema,
+  exclusionDecisionSchema,
+  exclusionProposalSchema,
   justificationDecisionSchema,
+  moduleThresholdSchema,
   qrScanSchema,
   qrValidationSchema,
+  rattrapageDecisionSchema,
+  rattrapageProposalSchema,
+  resilienceUpdateSchema,
   resourceMetadataSchema,
   sessionInputSchema,
 } from '../schemas.js';
-import { asyncHandler, HttpError, safeJoin, withId } from '../utils.js';
+import { asyncHandler, HttpError, safeJoin } from '../utils.js';
 import {
   closeAttendance,
   decideJustification,
@@ -27,8 +39,24 @@ import {
   saveAttendance,
   submitJustification,
 } from '../services/attendance.js';
-import { notifyUser } from '../services/notifications.js';
+import { listAuditLogs } from '../services/audit.js';
+import {
+  decideExclusion,
+  listExclusions,
+  proposeExclusion,
+  transmitAbsencesToProgres,
+} from '../services/exclusions.js';
 import { issueQrToken, scanQr, validateQrScan } from '../services/qr.js';
+import {
+  buildGroupAttendanceCsv,
+  getGroupAttendanceReport,
+  updateModuleThreshold,
+} from '../services/rates.js';
+import {
+  getResilienceStatus,
+  recordProgresTransmission,
+  updateResilienceStatus,
+} from '../services/resilience.js';
 import {
   createResource,
   addResourceVersion,
@@ -40,9 +68,11 @@ import {
 } from '../services/resources.js';
 import {
   createSession,
+  decideRattrapage,
   getGroup,
   getRoom,
-  getSession,
+  listRattrapages,
+  proposeRattrapage,
   publishTimetable,
   updateDraftSession,
 } from '../services/sessions.js';
@@ -53,8 +83,6 @@ const upload = multer({
   limits: { fileSize: 25 * 1024 * 1024 },
 });
 
-const progesIdempotency = new Map<string, unknown>();
-
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) {
@@ -63,12 +91,13 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return result.data;
 }
 
-async function docsByIds<T>(collection: string, ids: string[]): Promise<(T & { id: string })[]> {
-  const unique = [...new Set(ids)].filter(Boolean);
-  const docs = await Promise.all(unique.map((id) => db.collection(collection).doc(id).get()));
-  return docs
-    .filter((doc) => doc.exists)
-    .map((doc) => (withId<T>(doc.id, doc.data())));
+function mapGroupsWithMembers(rows: Record<string, unknown>[] | null): Group[] {
+  return (rows || []).map((row) => {
+    const members = Array.isArray(row.groupe_etudiants)
+      ? (row.groupe_etudiants as Record<string, unknown>[])
+      : [];
+    return mapGroup(row, members);
+  });
 }
 
 router.get('/health', (_req, res) => {
@@ -80,11 +109,22 @@ router.get(
   asyncHandler(async (req, res) => {
     const code = String(req.query.room || req.query.code || '');
     if (!code) throw new HttpError(422, 'Salle obligatoire.');
+    if (getResilienceStatus().r13Degraded) {
+      return res.status(503).json({
+        room: code,
+        available: true,
+        status: 'degraded',
+        degraded: true,
+        source: 'R13-mock',
+        message: 'Service R13 indisponible : mode dégradé actif (vérification locale).',
+      });
+    }
     const room = await getRoom(code);
-    res.json({
+    return res.json({
       room: room.code,
       available: room.statut !== 'maintenance',
       status: room.statut,
+      degraded: false,
       source: 'R13-mock',
       checkedAt: new Date().toISOString(),
     });
@@ -94,8 +134,9 @@ router.get(
 router.get(
   '/mock/r13/rooms',
   asyncHandler(async (_req, res) => {
-    const snap = await db.collection('salles').get();
-    res.json(snap.docs.map((doc) => ({ code: doc.id, ...doc.data() })));
+    const { data, error } = await supabase.from('salles').select('*');
+    if (error) throw new HttpError(500, error.message);
+    res.json((data || []).map(mapRoom));
   }),
 );
 
@@ -112,11 +153,21 @@ router.post(
   asyncHandler(async (req, res) => {
     const key = String(req.headers['idempotency-key'] || req.body?.idempotencyKey || '');
     if (!key) throw new HttpError(422, 'Idempotency-Key obligatoire.');
-    if (progesIdempotency.has(key)) {
-      return res.json({ ok: true, duplicate: true, idempotencyKey: key });
+    const tx = recordProgresTransmission(key, req.body);
+    if (tx.degraded) {
+      return res.status(503).json({
+        ok: false,
+        degraded: true,
+        idempotencyKey: key,
+        error: 'Mock PROGRES indisponible (mode dégradé).',
+      });
     }
-    progesIdempotency.set(key, req.body);
-    return res.status(201).json({ ok: true, duplicate: false, idempotencyKey: key });
+    return res.status(tx.duplicate ? 200 : 201).json({
+      ok: true,
+      duplicate: tx.duplicate,
+      idempotencyKey: key,
+      transmittedAt: tx.transmittedAt,
+    });
   }),
 );
 
@@ -126,7 +177,12 @@ router.get(
   '/me',
   asyncHandler(async (req, res) => {
     const user = req.user as AuthUser;
-    const snap = await db.collection('users').doc(user.uid).get();
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', user.uid)
+      .maybeSingle();
+    if (error) throw new HttpError(500, error.message);
     res.json({
       uid: user.uid,
       email: user.email,
@@ -135,7 +191,7 @@ router.get(
       faculte: user.faculte,
       groupeIds: user.groupeIds || [],
       moduleIds: user.moduleIds || [],
-      profile: snap.exists ? withId<Record<string, unknown>>(snap.id, snap.data()) : null,
+      profile: data ? mapUserProfile(data) : null,
     });
   }),
 );
@@ -144,47 +200,93 @@ router.get(
   '/catalog',
   asyncHandler(async (req, res) => {
     const user = req.user as AuthUser;
-    let modules: (Module & { id: string })[] = [];
-    let groups: (Group & { id: string })[] = [];
-    let teachers: (UserProfile & { id: string })[] = [];
-    let rooms: unknown[] = [];
+    let modules: Module[] = [];
+    let groups: Group[] = [];
+    let teachers: UserProfile[] = [];
+    let rooms: Room[] = [];
 
     if (user.role === 'N1') {
       const [mods, grps, teach, rms] = await Promise.all([
-        db.collection('modules').where('departement', '==', user.departement).get(),
-        db.collection('groupes').where('departement', '==', user.departement).get(),
-        db.collection('users').where('profil', '==', 'A2').where('departement', '==', user.departement).get(),
-        db.collection('salles').get(),
+        supabase.from('modules').select('*').eq('departement', user.departement || ''),
+        supabase
+          .from('groupes')
+          .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+          .eq('departement', user.departement || ''),
+        supabase
+          .from('users')
+          .select('*')
+          .eq('profil', 'A2')
+          .eq('departement', user.departement || ''),
+        supabase.from('salles').select('*'),
       ]);
-      modules = mods.docs.map((doc) => (withId<Module>(doc.id, doc.data())));
-      groups = grps.docs.map((doc) => (withId<Group>(doc.id, doc.data())));
-      teachers = teach.docs.map((doc) => (withId<UserProfile>(doc.id, doc.data())));
-      rooms = rms.docs.map((doc) => (withId<Record<string, unknown>>(doc.id, doc.data())));
+      modules = (mods.data || []).map(mapModule);
+      groups = mapGroupsWithMembers(grps.data);
+      teachers = (teach.data || []).map(mapUserProfile);
+      rooms = (rms.data || []).map(mapRoom);
     } else if (user.role === 'A2') {
-      modules = await docsByIds<Module>('modules', user.moduleIds || []);
-      const sessions = await db.collection('seances').where('enseignantId', '==', user.uid).get();
-      const groupIds = [...new Set(sessions.docs.map((doc) => doc.data().groupeId as string))];
-      groups = await docsByIds<Group>('groupes', groupIds);
-      const self = await db.collection('users').doc(user.uid).get();
-      if (self.exists) teachers = [withId<UserProfile>(self.id, self.data())];
-      const rms = await db.collection('salles').get();
-      rooms = rms.docs.map((doc) => (withId<Record<string, unknown>>(doc.id, doc.data())));
+      const moduleIds = user.moduleIds || [];
+      const [modsRes, grpsDeptRes, sessionsRes, selfRes, rmsRes] = await Promise.all([
+        moduleIds.length
+          ? supabase.from('modules').select('*').in('id', moduleIds)
+          : Promise.resolve({ data: [] }),
+        user.departement
+          ? supabase
+              .from('groupes')
+              .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+              .eq('departement', user.departement)
+          : Promise.resolve({ data: [] }),
+        supabase.from('seances').select('groupe_id').eq('enseignant_id', user.uid),
+        supabase.from('users').select('*').eq('id', user.uid).maybeSingle(),
+        supabase.from('salles').select('*'),
+      ]);
+      modules = (modsRes.data || []).map(mapModule);
+      const deptGroups = mapGroupsWithMembers(grpsDeptRes.data);
+      const deptGroupIds = new Set(deptGroups.map((g) => g.id));
+      const extraGroupIds = [
+        ...new Set((sessionsRes.data || []).map((row) => String(row.groupe_id))),
+      ].filter((id) => Boolean(id) && !deptGroupIds.has(id));
+      if (extraGroupIds.length) {
+        const { data: extraGrps } = await supabase
+          .from('groupes')
+          .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+          .in('id', extraGroupIds);
+        groups = [...deptGroups, ...mapGroupsWithMembers(extraGrps)];
+      } else {
+        groups = deptGroups;
+      }
+      if (selfRes.data) teachers = [mapUserProfile(selfRes.data)];
+      rooms = (rmsRes.data || []).map(mapRoom);
     } else if (user.role === 'A1') {
-      modules = await docsByIds<Module>('modules', user.moduleIds || []);
-      groups = await docsByIds<Group>('groupes', user.groupeIds || []);
-      const rms = await db.collection('salles').get();
-      rooms = rms.docs.map((doc) => (withId<Record<string, unknown>>(doc.id, doc.data())));
+      const moduleIds = user.moduleIds || [];
+      const groupIds = user.groupeIds || [];
+      const [modsRes, grpsRes, rmsRes] = await Promise.all([
+        moduleIds.length
+          ? supabase.from('modules').select('*').in('id', moduleIds)
+          : Promise.resolve({ data: [] }),
+        groupIds.length
+          ? supabase
+              .from('groupes')
+              .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+              .in('id', groupIds)
+          : Promise.resolve({ data: [] }),
+        supabase.from('salles').select('*'),
+      ]);
+      modules = (modsRes.data || []).map(mapModule);
+      groups = mapGroupsWithMembers(grpsRes.data);
+      rooms = (rmsRes.data || []).map(mapRoom);
     } else {
       const [mods, grps, teach, rms] = await Promise.all([
-        db.collection('modules').get(),
-        db.collection('groupes').get(),
-        db.collection('users').where('profil', '==', 'A2').get(),
-        db.collection('salles').get(),
+        supabase.from('modules').select('*'),
+        supabase
+          .from('groupes')
+          .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)'),
+        supabase.from('users').select('*').eq('profil', 'A2'),
+        supabase.from('salles').select('*'),
       ]);
-      modules = mods.docs.map((doc) => (withId<Module>(doc.id, doc.data())));
-      groups = grps.docs.map((doc) => (withId<Group>(doc.id, doc.data())));
-      teachers = teach.docs.map((doc) => (withId<UserProfile>(doc.id, doc.data())));
-      rooms = rms.docs.map((doc) => (withId<Record<string, unknown>>(doc.id, doc.data())));
+      modules = (mods.data || []).map(mapModule);
+      groups = mapGroupsWithMembers(grps.data);
+      teachers = (teach.data || []).map(mapUserProfile);
+      rooms = (rms.data || []).map(mapRoom);
     }
 
     res.json({ modules, groups, teachers, rooms });
@@ -196,24 +298,30 @@ router.get(
   asyncHandler(async (req, res) => {
     const user = req.user as AuthUser;
     const semestre = String(req.query.semestre || '2026-S1');
-    let query = db.collection('seances').where('semestre', '==', semestre) as FirebaseFirestore.Query;
+    let query = supabase
+      .from('seances')
+      .select('*')
+      .eq('semestre', semestre)
+      .order('jour', { ascending: true })
+      .order('heure_debut', { ascending: true });
+
     if (user.role === 'A1') {
       const ids = user.groupeIds || [];
       if (!ids.length) return res.json([]);
-      query = query.where('groupeId', 'in', ids.slice(0, 10));
+      query = query.in('groupe_id', ids).neq('statut', 'brouillon');
     } else if (user.role === 'A2') {
-      query = query.where('enseignantId', '==', user.uid);
+      query = query.eq('enseignant_id', user.uid).neq('statut', 'brouillon');
     } else if (user.role === 'N1') {
-      query = query.where('departement', '==', user.departement);
+      query = query.eq('departement', user.departement || '');
     } else if (user.role === 'N2') {
-      query = query.where('faculte', '==', user.faculte);
+      query = query.eq('faculte', user.faculte || '').neq('statut', 'brouillon');
+    } else if (user.role === 'A3' || user.role === 'N3') {
+      query = query.neq('statut', 'brouillon');
     }
-    const snap = await query.get();
-    res.json(
-      snap.docs
-        .map((doc) => withId<Session>(doc.id, doc.data()))
-        .sort((a, b) => String(a.jour).localeCompare(String(b.jour))),
-    );
+
+    const { data, error } = await query;
+    if (error) throw new HttpError(500, error.message);
+    res.json((data || []).map(mapSession));
   }),
 );
 
@@ -473,15 +581,167 @@ router.get(
 router.post(
   '/notifications/:id/read',
   asyncHandler(async (req, res) => {
-    const ref = db
-      .collection('users')
-      .doc(req.user!.uid)
-      .collection('notifications')
-      .doc(String(req.params.id));
-    const snap = await ref.get();
-    if (!snap.exists) throw new HttpError(404, 'Notification introuvable.');
-    await ref.update({ readAt: new Date().toISOString() });
+    const { data, error } = await supabase
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', String(req.params.id))
+      .eq('user_id', req.user!.uid)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new HttpError(500, error.message);
+    if (!data) throw new HttpError(404, 'Notification introuvable.');
     res.json({ ok: true });
+  }),
+);
+
+router.patch(
+  '/modules/:id/threshold',
+  asyncHandler(async (req, res) => {
+    const input = parse(moduleThresholdSchema, req.body);
+    const updated = await updateModuleThreshold(
+      String(req.params.id),
+      input.seuilAbsence,
+      req.user as AuthUser,
+    );
+    res.json(updated);
+  }),
+);
+
+router.post(
+  '/sessions/:id/rattrapage',
+  asyncHandler(async (req, res) => {
+    const input = parse(rattrapageProposalSchema, req.body);
+    const created = await proposeRattrapage({
+      originalSessionId: String(req.params.id),
+      jour: input.jour,
+      creneau: input.creneau,
+      salleCode: input.salleCode,
+      motif: input.motif,
+      actor: req.user as AuthUser,
+    });
+    res.status(201).json(created);
+  }),
+);
+
+router.get(
+  '/rattrapages',
+  asyncHandler(async (req, res) => {
+    const items = await listRattrapages(req.user as AuthUser);
+    res.json(items);
+  }),
+);
+
+router.post(
+  '/rattrapages/:id/decision',
+  asyncHandler(async (req, res) => {
+    const input = parse(rattrapageDecisionSchema, req.body);
+    const updated = await decideRattrapage({
+      id: String(req.params.id),
+      decision: input.decision,
+      motif: input.motif || '',
+      actor: req.user as AuthUser,
+    });
+    res.json(updated);
+  }),
+);
+
+router.get(
+  '/groups/:id/attendance-report',
+  asyncHandler(async (req, res) => {
+    const moduleId = req.query.moduleId ? String(req.query.moduleId) : undefined;
+    const report = await getGroupAttendanceReport(
+      String(req.params.id),
+      moduleId,
+      req.user as AuthUser,
+    );
+    if (req.query.format === 'csv') {
+      const csv = buildGroupAttendanceCsv(report);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="assiduite-${report.groupId}${moduleId ? `-${moduleId}` : ''}.csv"`,
+      );
+      return res.send(csv);
+    }
+    return res.json(report);
+  }),
+);
+
+router.get(
+  '/exclusions',
+  asyncHandler(async (req, res) => {
+    const data = await listExclusions(req.user as AuthUser);
+    res.json(data);
+  }),
+);
+
+router.post(
+  '/exclusions',
+  asyncHandler(async (req, res) => {
+    const input = parse(exclusionProposalSchema, req.body);
+    const created = await proposeExclusion({
+      etudiantId: input.etudiantId,
+      moduleId: input.moduleId,
+      groupeId: input.groupeId,
+      avis: input.avis,
+      actor: req.user as AuthUser,
+    });
+    res.status(201).json(created);
+  }),
+);
+
+router.patch(
+  '/exclusions/:id',
+  asyncHandler(async (req, res) => {
+    const input = parse(exclusionDecisionSchema, req.body);
+    const result = await decideExclusion({
+      caseId: String(req.params.id),
+      decision: input.decision,
+      motif: input.motif,
+      actor: req.user as AuthUser,
+    });
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/progres/transmit-absences',
+  asyncHandler(async (req, res) => {
+    const result = await transmitAbsencesToProgres({
+      caseId: req.body?.caseId ? String(req.body.caseId) : undefined,
+      groupId: req.body?.groupId ? String(req.body.groupId) : undefined,
+      moduleId: req.body?.moduleId ? String(req.body.moduleId) : undefined,
+      actor: req.user as AuthUser,
+    });
+    res.json(result);
+  }),
+);
+
+router.get(
+  '/audit-logs',
+  asyncHandler(async (req, res) => {
+    const logs = await listAuditLogs(req.user as AuthUser, {
+      entite: req.query.entite ? String(req.query.entite) : undefined,
+      entiteId: req.query.entiteId ? String(req.query.entiteId) : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+    });
+    res.json(logs);
+  }),
+);
+
+router.get('/mock/resilience', (_req, res) => {
+  res.json(getResilienceStatus());
+});
+
+router.post(
+  '/mock/resilience',
+  asyncHandler(async (req, res) => {
+    const user = req.user as AuthUser;
+    if (!['N1', 'N2', 'N3'].includes(user.role)) {
+      throw new HttpError(403, 'Réservé aux responsables pour la démonstration de résilience.');
+    }
+    const patch = parse(resilienceUpdateSchema, req.body);
+    res.json(updateResilienceStatus(patch));
   }),
 );
 

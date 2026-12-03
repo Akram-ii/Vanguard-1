@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#123b6d" />
     <title>PUI — R2 Pédagogie</title>
+    <style>
+      @media print {
+        .no-print,
+        header,
+        nav {
+          display: none !important;
+        }
+        main {
+          margin-top: 0 !important;
+          width: 100% !important;
+          padding: 0 !important;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

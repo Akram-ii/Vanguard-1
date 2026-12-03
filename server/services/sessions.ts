@@ -1,11 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthUser } from '../auth.js';
-import type { Group, Module, Room, Session, SessionType } from '../../shared/types.js';
-import { db } from '../firebase.js';
+import type {
+  Group,
+  Module,
+  RattrapageRequest,
+  Room,
+  Session,
+  SessionType,
+} from '../../shared/types.js';
+import {
+  mapGroup,
+  mapModule,
+  mapRoom,
+  mapSession,
+  supabase,
+} from '../supabase.js';
 import { canManageDepartment } from '../rbac.js';
-import { HttpError, overlaps, withId } from '../utils.js';
+import { HttpError, overlaps } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
+import { getResilienceStatus } from './resilience.js';
 
 export interface SessionInput {
   moduleId: string;
@@ -27,54 +41,83 @@ export interface Conflict {
   creneau?: { debut: string; fin: string };
 }
 
-async function getDoc<T>(collection: string, id: string, label: string): Promise<T & { id: string }> {
-  const snap = await db.collection(collection).doc(id).get();
-  if (!snap.exists) throw new HttpError(404, `${label} introuvable.`);
-  return withId<T>(snap.id, snap.data());
-}
-
 export async function getSession(id: string): Promise<Session> {
-  return getDoc<Session>('seances', id, 'Séance');
+  const { data, error } = await supabase
+    .from('seances')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, 'Séance introuvable.');
+  return mapSession(data);
 }
 
 export async function getModule(id: string): Promise<Module> {
-  return getDoc<Module>('modules', id, 'Module');
+  const { data, error } = await supabase
+    .from('modules')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, 'Module introuvable.');
+  return mapModule(data);
 }
 
 export async function getGroup(id: string): Promise<Group> {
-  return getDoc<Group>('groupes', id, 'Groupe');
+  const { data, error } = await supabase
+    .from('groupes')
+    .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, 'Groupe introuvable.');
+  const members = Array.isArray(data.groupe_etudiants)
+    ? (data.groupe_etudiants as Record<string, unknown>[])
+    : [];
+  return mapGroup(data, members);
 }
 
 export async function getRoom(code: string): Promise<Room> {
-  return getDoc<Room>('salles', code, 'Salle');
+  const { data, error } = await supabase
+    .from('salles')
+    .select('*')
+    .eq('code', code)
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, 'Salle introuvable.');
+  return mapRoom(data);
 }
 
-export async function checkRoomAvailability(code: string): Promise<Room> {
+export async function checkRoomAvailability(
+  code: string,
+): Promise<{ room: Room; degraded: boolean }> {
   const room = await getRoom(code);
+  const { r13Degraded } = getResilienceStatus();
   if (room.statut === 'maintenance') {
     throw new HttpError(409, `Salle ${room.code} indisponible : maintenance en cours (R13).`, {
       type: 'salle',
       room,
     });
   }
-  return room;
+  return { room, degraded: r13Degraded };
 }
 
 export async function checkSessionConflicts(
   candidate: SessionInput,
   excludeId?: string,
 ): Promise<Conflict[]> {
-  const snap = await db
-    .collection('seances')
-    .where('semestre', '==', candidate.semestre)
-    .where('jour', '==', candidate.jour)
-    .where('statut', 'in', ['brouillon', 'publiee', 'rattrapage'])
-    .get();
+  const { data, error } = await supabase
+    .from('seances')
+    .select('*')
+    .eq('semestre', candidate.semestre)
+    .eq('jour', candidate.jour)
+    .in('statut', ['brouillon', 'publiee', 'rattrapage']);
+  if (error) throw new HttpError(500, error.message);
 
   const conflicts: Conflict[] = [];
-  for (const doc of snap.docs) {
-    if (doc.id === excludeId) continue;
-    const other = withId<Session>(doc.id, doc.data());
+  for (const row of data || []) {
+    const other = mapSession(row);
+    if (other.id === excludeId) continue;
     if (!overlaps(candidate.creneau, other.creneau)) continue;
 
     if (other.enseignantId === candidate.enseignantId) {
@@ -111,6 +154,17 @@ export async function checkSessionConflicts(
   return conflicts;
 }
 
+async function getTeacher(teacherId: string) {
+  const { data, error } = await supabase
+    .from('users')
+    .select('id, nom, profil, departement')
+    .eq('id', teacherId)
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, 'Enseignant introuvable.');
+  return data as { id: string; nom: string; profil: string; departement: string };
+}
+
 async function buildSession(
   input: SessionInput,
   actor: AuthUser,
@@ -125,15 +179,13 @@ async function buildSession(
     throw new HttpError(422, 'Le créneau est invalide.');
   }
 
-  const [module, group, teacherSnap, room] = await Promise.all([
+  const [module, group, teacher, roomCheck] = await Promise.all([
     getModule(input.moduleId),
     getGroup(input.groupeId),
-    db.collection('users').doc(input.enseignantId).get(),
+    getTeacher(input.enseignantId),
     checkRoomAvailability(input.salleCode),
   ]);
-
-  if (!teacherSnap.exists) throw new HttpError(404, 'Enseignant introuvable.');
-  const teacher = teacherSnap.data() as { nom?: string; profil?: string; departement?: string };
+  const room = roomCheck.room;
 
   if (module.departement !== actor.departement) {
     throw new HttpError(403, 'Module hors de votre département.');
@@ -176,7 +228,28 @@ export async function createSession(
   actor: AuthUser,
 ): Promise<Session> {
   const session = await buildSession(input, actor);
-  await db.collection('seances').doc(session.id).set(session);
+  const { error } = await supabase.from('seances').insert({
+    id: session.id,
+    module_id: session.moduleId,
+    type: session.type,
+    groupe_id: session.groupeId,
+    enseignant_id: session.enseignantId,
+    salle_code: session.salleCode,
+    jour: session.jour,
+    heure_debut: session.creneau.debut,
+    heure_fin: session.creneau.fin,
+    semestre: session.semestre,
+    statut: session.statut,
+    departement: session.departement,
+    faculte: session.faculte,
+    module_intitule: session.moduleIntitule,
+    groupe_libelle: session.groupeLibelle,
+    enseignant_nom: session.enseignantNom,
+    salle_libelle: session.salleLibelle,
+    created_at: session.createdAt,
+  });
+  if (error) throw new HttpError(500, error.message);
+
   await writeAudit({
     actor,
     action: 'SEANCE_CREEE',
@@ -204,14 +277,13 @@ export async function updateDraftSession(
     throw new HttpError(422, 'Le créneau est invalide.');
   }
 
-  const [module, group, teacherSnap, room] = await Promise.all([
+  const [module, group, teacher, roomCheck] = await Promise.all([
     getModule(input.moduleId),
     getGroup(input.groupeId),
-    db.collection('users').doc(input.enseignantId).get(),
+    getTeacher(input.enseignantId),
     checkRoomAvailability(input.salleCode),
   ]);
-  if (!teacherSnap.exists) throw new HttpError(404, 'Enseignant introuvable.');
-  const teacher = teacherSnap.data() as { nom?: string; profil?: string; departement?: string };
+  const room = roomCheck.room;
   if (module.departement !== actor.departement || group.departement !== actor.departement) {
     throw new HttpError(403, 'Module ou groupe hors de votre département.');
   }
@@ -222,23 +294,32 @@ export async function updateDraftSession(
   const conflicts = await checkSessionConflicts(input, id);
   if (conflicts.length) throw new HttpError(409, 'Créneau en conflit.', { conflicts });
 
-  const updated: Partial<Session> = {
-    moduleId: module.id,
+  const patch = {
+    module_id: module.id,
     type: input.type,
-    groupeId: group.id,
-    enseignantId: input.enseignantId,
-    salleCode: room.code,
+    groupe_id: group.id,
+    enseignant_id: input.enseignantId,
+    salle_code: room.code,
     jour: input.jour,
-    creneau: input.creneau,
+    heure_debut: input.creneau.debut,
+    heure_fin: input.creneau.fin,
     semestre: input.semestre,
     departement: module.departement,
     faculte: module.faculte,
-    moduleIntitule: module.intitule,
-    groupeLibelle: group.libelle,
-    enseignantNom: teacher.nom || 'Enseignant',
-    salleLibelle: `${room.code} — ${room.batiment}`,
+    module_intitule: module.intitule,
+    groupe_libelle: group.libelle,
+    enseignant_nom: teacher.nom || 'Enseignant',
+    salle_libelle: `${room.code} — ${room.batiment}`,
   };
-  await db.collection('seances').doc(id).update(updated);
+  const { data, error } = await supabase
+    .from('seances')
+    .update(patch)
+    .eq('id', id)
+    .eq('statut', 'brouillon')
+    .select('*')
+    .single();
+  if (error) throw new HttpError(500, error.message);
+
   await writeAudit({
     actor,
     action: 'SEANCE_MODIFIEE',
@@ -246,7 +327,7 @@ export async function updateDraftSession(
     entiteId: id,
     metadata: { moduleId: module.id, jour: input.jour },
   });
-  return { ...existing, ...updated } as Session;
+  return mapSession(data);
 }
 
 export async function publishTimetable(
@@ -256,19 +337,22 @@ export async function publishTimetable(
   if (actor.role !== 'N1' || !actor.departement) {
     throw new HttpError(403, 'Seul le chef de département peut publier l’EDT.');
   }
-  const drafts = await db
-    .collection('seances')
-    .where('departement', '==', actor.departement)
-    .where('semestre', '==', semestre)
-    .where('statut', '==', 'brouillon')
-    .get();
 
-  if (drafts.empty) {
+  const { data: draftRows, error } = await supabase
+    .from('seances')
+    .select('*')
+    .eq('departement', actor.departement)
+    .eq('semestre', semestre)
+    .eq('statut', 'brouillon')
+    .is('replaces_seance_id', null);
+  if (error) throw new HttpError(500, error.message);
+
+  const drafts = (draftRows || []).map(mapSession);
+  if (!drafts.length) {
     throw new HttpError(400, 'Aucune séance en brouillon à publier.');
   }
 
-  for (const doc of drafts.docs) {
-    const session = withId<Session>(doc.id, doc.data());
+  for (const session of drafts) {
     const conflicts = await checkSessionConflicts(
       {
         moduleId: session.moduleId,
@@ -294,14 +378,16 @@ export async function publishTimetable(
   }
 
   const now = new Date().toISOString();
-  const batch = db.batch();
-  for (const doc of drafts.docs) {
-    batch.update(doc.ref, { statut: 'publiee', publishedAt: now });
-  }
-  await batch.commit();
+  const { error: updateError } = await supabase
+    .from('seances')
+    .update({ statut: 'publiee', published_at: now })
+    .in(
+      'id',
+      drafts.map((s) => s.id),
+    );
+  if (updateError) throw new HttpError(500, updateError.message);
 
-  for (const doc of drafts.docs) {
-    const session = withId<Session>(doc.id, doc.data());
+  for (const session of drafts) {
     const group = await getGroup(session.groupeId);
     await Promise.all(
       group.etudiants.map((student) =>
@@ -326,10 +412,10 @@ export async function publishTimetable(
     action: 'EDT_PUBLIE',
     entite: 'semestre',
     entiteId: `${actor.departement}_${semestre}`,
-    metadata: { published: drafts.size },
+    metadata: { published: drafts.length },
   });
 
-  return { published: drafts.size };
+  return { published: drafts.length };
 }
 
 export async function notifyTeacherAbsence(sessionId: string, actor: AuthUser): Promise<void> {
@@ -343,4 +429,324 @@ export async function notifyTeacherAbsence(sessionId: string, actor: AuthUser): 
     message: `${session.enseignantNom} signale une absence pour « ${session.moduleIntitule} » le ${session.jour}.`,
     lien: '/emploi-du-temps',
   });
+}
+
+export async function proposeRattrapage(params: {
+  originalSessionId: string;
+  jour: string;
+  creneau: { debut: string; fin: string };
+  salleCode: string;
+  motif: string;
+  actor: AuthUser;
+}): Promise<RattrapageRequest> {
+  const { originalSessionId, jour, creneau, salleCode, motif, actor } = params;
+  const original = await getSession(originalSessionId);
+
+  const isTeacherOwner = actor.role === 'A2' && actor.uid === original.enseignantId;
+  const isN1Dept = actor.role === 'N1' && actor.departement === original.departement;
+  if (!isTeacherOwner && !isN1Dept) {
+    throw new HttpError(403, 'Seul l’enseignant titulaire ou le chef de département peut proposer un rattrapage.');
+  }
+  if (original.statut === 'brouillon' || original.statut === 'annulee') {
+    throw new HttpError(409, 'Le rattrapage doit porter sur une séance publiée.');
+  }
+  if (creneau.debut >= creneau.fin) {
+    throw new HttpError(422, 'Le créneau proposé est invalide.');
+  }
+
+  const roomCheck = await checkRoomAvailability(salleCode);
+  const candidate: SessionInput = {
+    moduleId: original.moduleId,
+    type: original.type,
+    groupeId: original.groupeId,
+    enseignantId: original.enseignantId,
+    salleCode: roomCheck.room.code,
+    jour,
+    creneau,
+    semestre: original.semestre,
+  };
+  const conflicts = await checkSessionConflicts(candidate);
+  if (conflicts.length) {
+    throw new HttpError(409, 'Créneau de rattrapage en conflit.', { conflicts });
+  }
+
+  const id = `RATT-${randomUUID()}`;
+  const createdAt = new Date().toISOString();
+  const salleLibelle = `${roomCheck.room.code} — ${roomCheck.room.batiment}`;
+
+  const { error } = await supabase.from('seances').insert({
+    id,
+    module_id: original.moduleId,
+    type: original.type,
+    groupe_id: original.groupeId,
+    enseignant_id: original.enseignantId,
+    salle_code: roomCheck.room.code,
+    jour,
+    heure_debut: creneau.debut,
+    heure_fin: creneau.fin,
+    semestre: original.semestre,
+    statut: 'brouillon',
+    departement: original.departement,
+    faculte: original.faculte,
+    module_intitule: original.moduleIntitule,
+    groupe_libelle: original.groupeLibelle,
+    enseignant_nom: original.enseignantNom,
+    salle_libelle: salleLibelle,
+    created_at: createdAt,
+    replaces_seance_id: original.id,
+  });
+  if (error) throw new HttpError(500, error.message);
+
+  await writeAudit({
+    actor,
+    action: 'RATTRAPAGE_PROPOSE',
+    entite: 'rattrapage',
+    entiteId: id,
+    metadata: {
+      originalSessionId: original.id,
+      motif: motif.trim(),
+      jour,
+      creneau,
+      salleCode: roomCheck.room.code,
+      degradedR13: roomCheck.degraded,
+    },
+  });
+
+  await notifyN1Department(original.departement, {
+    type: 'systeme',
+    titre: 'Demande de rattrapage / remplacement',
+    message: `${original.enseignantNom} propose un rattrapage pour « ${original.moduleIntitule} » le ${jour} (${creneau.debut}–${creneau.fin}).`,
+    lien: '/emploi-du-temps',
+  });
+
+  return {
+    id,
+    replacesSeanceId: original.id,
+    moduleId: original.moduleId,
+    moduleIntitule: original.moduleIntitule,
+    type: original.type,
+    groupeId: original.groupeId,
+    groupeLibelle: original.groupeLibelle,
+    enseignantId: original.enseignantId,
+    enseignantNom: original.enseignantNom,
+    salleCode: roomCheck.room.code,
+    salleLibelle,
+    jour,
+    creneau,
+    semestre: original.semestre,
+    departement: original.departement,
+    faculte: original.faculte,
+    statut: 'en_attente',
+    motif: motif.trim(),
+    createdAt,
+    degradedR13: roomCheck.degraded,
+    originalSession: original,
+  };
+}
+
+export async function listRattrapages(actor: AuthUser): Promise<RattrapageRequest[]> {
+  let query = supabase
+    .from('seances')
+    .select('*')
+    .not('replaces_seance_id', 'is', null)
+    .order('created_at', { ascending: false });
+
+  if (actor.role === 'A1') {
+    const ids = actor.groupeIds || [];
+    if (!ids.length) return [];
+    query = query.in('groupe_id', ids).eq('statut', 'rattrapage');
+  } else if (actor.role === 'A2') {
+    query = query.eq('enseignant_id', actor.uid);
+  } else if (actor.role === 'N1') {
+    query = query.eq('departement', actor.departement || '');
+  } else if (actor.role === 'N2') {
+    query = query.eq('faculte', actor.faculte || '');
+  }
+
+  const { data: rows, error } = await query;
+  if (error) throw new HttpError(500, error.message);
+  const sessions = (rows || []).map(mapSession);
+  if (!sessions.length) return [];
+
+  const ids = sessions.map((s) => s.id);
+  const origIds = [...new Set(sessions.map((s) => s.replacesSeanceId).filter(Boolean) as string[])];
+
+  const [{ data: auditRows }, { data: origRows }] = await Promise.all([
+    supabase
+      .from('audit_logs')
+      .select('*')
+      .eq('entite', 'rattrapage')
+      .in('entite_id', ids)
+      .order('created_at', { ascending: true }),
+    origIds.length
+      ? supabase.from('seances').select('*').in('id', origIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const origById = new Map((origRows || []).map((r) => [String(r.id), mapSession(r)]));
+  const auditById = new Map<
+    string,
+    { motif?: string; decisionMotif?: string; decidedAt?: string; degradedR13?: boolean }
+  >();
+  for (const row of auditRows || []) {
+    const eid = String(row.entite_id);
+    const entry = auditById.get(eid) || {};
+    const meta = (row.metadata || {}) as Record<string, unknown>;
+    if (row.action === 'RATTRAPAGE_PROPOSE') {
+      entry.motif = String(meta.motif || '');
+      entry.degradedR13 = Boolean(meta.degradedR13);
+    } else if (row.action === 'RATTRAPAGE_CONFIRME' || row.action === 'RATTRAPAGE_REFUSE') {
+      entry.decisionMotif = String(meta.motif || '');
+      entry.decidedAt = String(row.created_at);
+    }
+    auditById.set(eid, entry);
+  }
+
+  return sessions.map((s) => {
+    const meta = auditById.get(s.id) || {};
+    const statut: RattrapageRequest['statut'] =
+      s.statut === 'rattrapage'
+        ? 'confirmee'
+        : s.statut === 'annulee'
+          ? 'refusee'
+          : 'en_attente';
+    return {
+      id: s.id,
+      replacesSeanceId: s.replacesSeanceId || '',
+      moduleId: s.moduleId,
+      moduleIntitule: s.moduleIntitule,
+      type: s.type,
+      groupeId: s.groupeId,
+      groupeLibelle: s.groupeLibelle,
+      enseignantId: s.enseignantId,
+      enseignantNom: s.enseignantNom,
+      salleCode: s.salleCode,
+      salleLibelle: s.salleLibelle,
+      jour: s.jour,
+      creneau: s.creneau,
+      semestre: s.semestre,
+      departement: s.departement,
+      faculte: s.faculte,
+      statut,
+      motif: meta.motif || 'Absence signalée / rattrapage proposé',
+      decisionMotif: meta.decisionMotif,
+      createdAt: s.createdAt,
+      decidedAt: meta.decidedAt || s.publishedAt,
+      degradedR13: meta.degradedR13,
+      originalSession: s.replacesSeanceId ? origById.get(s.replacesSeanceId) || null : null,
+    };
+  });
+}
+
+export async function decideRattrapage(params: {
+  id: string;
+  decision: 'confirmee' | 'refusee';
+  motif: string;
+  actor: AuthUser;
+}): Promise<RattrapageRequest> {
+  const { id, decision, motif, actor } = params;
+  const proposed = await getSession(id);
+  if (!proposed.replacesSeanceId) {
+    throw new HttpError(400, 'Cette séance n’est pas une demande de rattrapage.');
+  }
+  if (!canManageDepartment(actor, proposed.departement)) {
+    throw new HttpError(403, 'Seul le chef de département peut valider ce rattrapage.');
+  }
+  if (proposed.statut !== 'brouillon') {
+    throw new HttpError(409, 'Cette demande de rattrapage a déjà été traitée.');
+  }
+
+  const now = new Date().toISOString();
+  if (decision === 'confirmee') {
+    await checkRoomAvailability(proposed.salleCode);
+    const conflicts = await checkSessionConflicts(
+      {
+        moduleId: proposed.moduleId,
+        type: proposed.type,
+        groupeId: proposed.groupeId,
+        enseignantId: proposed.enseignantId,
+        salleCode: proposed.salleCode,
+        jour: proposed.jour,
+        creneau: proposed.creneau,
+        semestre: proposed.semestre,
+      },
+      proposed.id,
+    );
+    if (conflicts.length) {
+      throw new HttpError(409, 'Confirmation bloquée : créneau en conflit.', { conflicts });
+    }
+
+    const { error: updError } = await supabase
+      .from('seances')
+      .update({ statut: 'rattrapage', published_at: now })
+      .eq('id', proposed.id)
+      .eq('statut', 'brouillon');
+    if (updError) throw new HttpError(500, updError.message);
+
+    // Mark original session as replaced/cancelled so rate calculations stay accurate.
+    await supabase
+      .from('seances')
+      .update({ statut: 'annulee' })
+      .eq('id', proposed.replacesSeanceId)
+      .eq('statut', 'publiee');
+
+    const group = await getGroup(proposed.groupeId);
+    await Promise.all([
+      ...group.etudiants.map((student) =>
+        notifyUser(student.id, {
+          type: 'edt_publie',
+          titre: 'Séance de rattrapage confirmée',
+          message: `Rattrapage « ${proposed.moduleIntitule} » programmé le ${proposed.jour} (${proposed.creneau.debut}–${proposed.creneau.fin}) en ${proposed.salleCode}.`,
+          lien: '/emploi-du-temps',
+        }),
+      ),
+      notifyUser(proposed.enseignantId, {
+        type: 'edt_publie',
+        titre: 'Rattrapage confirmé',
+        message: `Votre rattrapage « ${proposed.moduleIntitule} » du ${proposed.jour} est confirmé et publié.`,
+        lien: '/emploi-du-temps',
+      }),
+    ]);
+
+    await writeAudit({
+      actor,
+      action: 'RATTRAPAGE_CONFIRME',
+      entite: 'rattrapage',
+      entiteId: proposed.id,
+      metadata: {
+        originalSessionId: proposed.replacesSeanceId,
+        motif: motif.trim(),
+      },
+    });
+  } else {
+    const { error: updError } = await supabase
+      .from('seances')
+      .update({ statut: 'annulee' })
+      .eq('id', proposed.id)
+      .eq('statut', 'brouillon');
+    if (updError) throw new HttpError(500, updError.message);
+
+    await notifyUser(proposed.enseignantId, {
+      type: 'systeme',
+      titre: 'Rattrapage refusé',
+      message: `Votre proposition de rattrapage pour « ${proposed.moduleIntitule} » a été refusée.${motif.trim() ? ` Motif : ${motif.trim()}` : ''}`,
+      lien: '/emploi-du-temps',
+    });
+
+    await writeAudit({
+      actor,
+      action: 'RATTRAPAGE_REFUSE',
+      entite: 'rattrapage',
+      entiteId: proposed.id,
+      metadata: {
+        originalSessionId: proposed.replacesSeanceId,
+        motif: motif.trim(),
+      },
+    });
+  }
+
+  const all = await listRattrapages(actor);
+  const found = all.find((r) => r.id === proposed.id);
+  if (!found) throw new HttpError(404, 'Rattrapage introuvable.');
+  return found;
 }

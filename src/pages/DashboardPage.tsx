@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -19,6 +19,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { SessionCard } from '../components/SessionCard';
 import { useSessions } from '../hooks/useSessions';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { todayIso } from '../utils/date';
 
 const ROLE_DESCRIPTION: Record<Role, string> = {
@@ -36,27 +37,29 @@ export function DashboardPage() {
   const [absences, setAbsences] = useState<AbsenceDashboard | null>(null);
   const [pending, setPending] = useState<Justification[]>([]);
 
-  useEffect(() => {
+  const loadDashboard = useCallback(() => {
     if (!role || !user) return;
-    let active = true;
     if (role === 'A1') {
       apiFetch<AbsenceDashboard>('/me/absences')
-        .then((data) => {
-          if (active) setAbsences(data);
-        })
+        .then((data) => setAbsences(data))
         .catch(() => undefined);
     }
     if (role === 'N1' || role === 'N2' || role === 'N3') {
       apiFetch<Justification[]>('/justifications?statut=en_attente')
-        .then((data) => {
-          if (active) setPending(data);
-        })
+        .then((data) => setPending(data))
         .catch(() => undefined);
     }
-    return () => {
-      active = false;
-    };
   }, [role, user]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  useRealtimeTableSync(
+    ['presences', 'justificatifs', 'seances', 'modules'],
+    loadDashboard,
+    Boolean(role && user),
+  );
 
   const upcoming = useMemo(() => {
     const today = todayIso();

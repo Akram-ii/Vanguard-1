@@ -1,17 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  collection,
-  onSnapshot,
-  query,
-  where,
-  type Query,
-  type Unsubscribe,
-} from 'firebase/firestore';
 import type { Session } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
 import { SEMESTER } from '../constants';
-import { db } from '../firebase';
-import { withId } from '../utils/firestore';
+import { mapSessionRow, supabase } from '../supabase';
 
 export function useSessions() {
   const { claims, user, loading: authLoading } = useAuth();
@@ -38,58 +29,73 @@ export function useSessions() {
       return;
     }
 
-    let unsubscribe: Unsubscribe | undefined;
     let cancelled = false;
     setLoading(true);
     setError(null);
 
-    try {
-      let q: Query = query(collection(db, 'seances'), where('semestre', '==', SEMESTER));
+    if (claims.role === 'A1' && !(claims.groupeIds || []).length) {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
+
+    let debounceTimer: number | undefined;
+
+    const fetchSessions = async (silent = false) => {
+      if (!silent) setLoading(true);
+      let query = supabase
+        .from('seances')
+        .select('*')
+        .eq('semestre', SEMESTER)
+        .order('jour', { ascending: true })
+        .order('heure_debut', { ascending: true });
 
       if (claims.role === 'A1') {
-        const groups = (claims.groupeIds || []).slice(0, 10);
-        if (!groups.length) {
-          setSessions([]);
-          setLoading(false);
-          return;
-        }
-        q = query(q, where('groupeId', 'in', groups));
+        query = query.in('groupe_id', claims.groupeIds || []).neq('statut', 'brouillon');
       } else if (claims.role === 'A2') {
-        q = query(q, where('enseignantId', '==', user.uid));
+        query = query.eq('enseignant_id', user.uid).neq('statut', 'brouillon');
       } else if (claims.role === 'N1' && claims.departement) {
-        q = query(q, where('departement', '==', claims.departement));
+        query = query.eq('departement', claims.departement);
       } else if (claims.role === 'N2' && claims.faculte) {
-        q = query(q, where('faculte', '==', claims.faculte));
+        query = query.eq('faculte', claims.faculte).neq('statut', 'brouillon');
+      } else if (claims.role === 'A3' || claims.role === 'N3') {
+        query = query.neq('statut', 'brouillon');
       }
 
-      unsubscribe = onSnapshot(
-        q,
-        (snap) => {
-          if (cancelled) return;
-          const data = snap.docs
-            .map((doc) => (withId<Session>(doc.id, doc.data())))
-            .sort(
-              (a, b) =>
-                a.jour.localeCompare(b.jour) ||
-                a.creneau.debut.localeCompare(b.creneau.debut),
-            );
-          setSessions(data);
-          setLoading(false);
-        },
-        (err) => {
-          if (cancelled) return;
-          setError(err.message);
-          setLoading(false);
-        },
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible de charger l’emploi du temps.');
+      const { data, error: fetchError } = await query;
+      if (cancelled) return;
+      if (fetchError) {
+        setError(fetchError.message);
+      } else {
+        setError(null);
+        setSessions((data || []).map((row) => mapSessionRow(row)));
+      }
       setLoading(false);
-    }
+    };
+
+    void fetchSessions(false);
+
+    const scheduleRefetch = () => {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void fetchSessions(true);
+      }, 100);
+    };
+
+    // Unfiltered on table so INSERT, UPDATE, and DELETE all trigger live UI updates.
+    const channel = supabase
+      .channel(`seances:${SEMESTER}:${user.uid}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'seances' },
+        scheduleRefetch,
+      )
+      .subscribe();
 
     return () => {
       cancelled = true;
-      unsubscribe?.();
+      window.clearTimeout(debounceTimer);
+      void supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, scopeKey]);

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import type { Group, Module, Room, Session, UserProfile } from '../../shared/types';
 import { apiFetch, ApiError } from '../api';
 import { SEMESTER } from '../constants';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { todayIso } from '../utils/date';
 
 interface Catalog {
@@ -32,10 +33,12 @@ export function SessionDialog({
   open,
   onClose,
   onCreated,
+  editingSession,
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (mode: 'create' | 'edit') => void;
+  editingSession?: Session | null;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
@@ -51,14 +54,28 @@ export function SessionDialog({
   const [debut, setDebut] = useState('08:00');
   const [fin, setFin] = useState('09:30');
 
-  useEffect(() => {
+  const loadOptions = useCallback((silent = false) => {
     if (!open) return;
-    setError(null);
-    setConflicts([]);
-    setLoading(true);
+    if (!silent) {
+      setError(null);
+      setConflicts([]);
+      setLoading(true);
+    }
     Promise.all([apiFetch<Catalog>('/catalog'), apiFetch<Session[]>('/sessions')])
       .then(([data, sessions]) => {
         setCatalog(data);
+        if (silent) return;
+        if (editingSession) {
+          setModuleId(editingSession.moduleId);
+          setType(editingSession.type);
+          setGroupeId(editingSession.groupeId);
+          setEnseignantId(editingSession.enseignantId);
+          setSalleCode(editingSession.salleCode);
+          setJour(editingSession.jour);
+          setDebut(editingSession.creneau.debut);
+          setFin(editingSession.creneau.fin);
+          return;
+        }
         const today = todayIso();
         const reference =
           sessions.find(
@@ -94,8 +111,20 @@ export function SessionDialog({
         setFin(reference?.creneau.fin || '09:30');
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Catalogue indisponible.'))
-      .finally(() => setLoading(false));
-  }, [open]);
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
+  }, [open, editingSession]);
+
+  useEffect(() => {
+    loadOptions(false);
+  }, [loadOptions]);
+
+  useRealtimeTableSync(
+    ['modules', 'groupes', 'users', 'salles', 'seances'],
+    () => loadOptions(true),
+    open,
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -103,20 +132,29 @@ export function SessionDialog({
     setConflicts([]);
     setSaving(true);
     try {
-      await apiFetch('/sessions', {
-        method: 'POST',
-        body: JSON.stringify({
-          moduleId,
-          type,
-          groupeId,
-          enseignantId,
-          salleCode,
-          jour,
-          creneau: { debut, fin },
-          semestre: SEMESTER,
-        }),
-      });
-      onCreated();
+      const payload = {
+        moduleId,
+        type,
+        groupeId,
+        enseignantId,
+        salleCode,
+        jour,
+        creneau: { debut, fin },
+        semestre: SEMESTER,
+      };
+      if (editingSession) {
+        await apiFetch(`/sessions/${editingSession.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        onCreated('edit');
+      } else {
+        await apiFetch('/sessions', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        onCreated('create');
+      }
       onClose();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -124,7 +162,7 @@ export function SessionDialog({
         const details = err.details as { conflicts?: Conflict[] } | undefined;
         setConflicts(details?.conflicts || []);
       } else {
-        setError(err instanceof Error ? err.message : 'Création impossible.');
+        setError(err instanceof Error ? err.message : 'Enregistrement impossible.');
       }
     } finally {
       setSaving(false);
@@ -133,7 +171,9 @@ export function SessionDialog({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={false}>
-      <DialogTitle>Nouvelle séance — brouillon</DialogTitle>
+      <DialogTitle>
+        {editingSession ? 'Modifier la séance — brouillon' : 'Nouvelle séance — brouillon'}
+      </DialogTitle>
       <DialogContent>
         <Stack component="form" spacing={2} onSubmit={submit} sx={{ mt: 1 }}>
           <Alert severity="info">
@@ -203,7 +243,7 @@ export function SessionDialog({
               Annuler
             </Button>
             <Button type="submit" variant="contained" disabled={saving || loading}>
-              {saving ? 'Création…' : 'Créer le brouillon'}
+              {saving ? 'Enregistrement…' : editingSession ? 'Enregistrer' : 'Créer le brouillon'}
             </Button>
           </DialogActions>
         </Stack>

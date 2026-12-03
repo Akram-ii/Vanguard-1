@@ -21,7 +21,8 @@ service cloud.firestore {
         role() == 'N3' ||
         (role() == 'N1' && data.departement == dept()) ||
         (role() == 'N2' && data.faculte == fac()) ||
-        ((role() == 'A1' || role() == 'A2') && data.moduleId in modules() &&
+        (role() == 'A2' && (data.auteurId == request.auth.uid || data.moduleId in modules())) ||
+        (role() == 'A1' && data.moduleId in modules() &&
           (!('audienceGroupeId' in data) || data.audienceGroupeId == null ||
             data.audienceGroupeId in groups()))
       );

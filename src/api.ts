@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { supabase } from './supabase';
 
 export class ApiError extends Error {
   status: number;
@@ -12,9 +12,9 @@ export class ApiError extends Error {
 }
 
 async function authHeaders(): Promise<HeadersInit> {
-  const user = auth.currentUser;
-  if (!user) throw new ApiError(401, 'Vous devez être connecté.');
-  const token = await user.getIdToken();
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new ApiError(401, 'Vous devez être connecté.');
   return { Authorization: `Bearer ${token}` };
 }
 

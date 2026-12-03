@@ -8,9 +8,9 @@ import type {
   PresenceStatus,
   Session,
 } from '../../shared/types.js';
-import { db } from '../firebase.js';
+import { mapJustification, mapPresence, supabase } from '../supabase.js';
 import { canRecordAttendance, canReadSession } from '../rbac.js';
-import { HttpError, withId } from '../utils.js';
+import { HttpError } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 import { checkThresholdForStudent } from './rates.js';
@@ -31,10 +31,15 @@ export async function getRoster(
     throw new HttpError(403, 'Accès à cette séance non autorisé.');
   }
   const group = await getGroup(session.groupeId);
-  const presences = await db.collection('presences').where('seanceId', '==', sessionId).get();
+  const { data: presenceRows, error } = await supabase
+    .from('presences')
+    .select('*')
+    .eq('seance_id', sessionId);
+  if (error) throw new HttpError(500, error.message);
+
   const byStudent = new Map(
-    presences.docs.map((doc) => {
-      const p = withId<Presence>(doc.id, doc.data());
+    (presenceRows || []).map((row) => {
+      const p = mapPresence(row);
       return [p.etudiantId, p];
     }),
   );
@@ -74,52 +79,58 @@ export async function saveAttendance(
     seen.add(record.etudiantId);
   }
 
-  const existing = await db.collection('presences').where('seanceId', '==', sessionId).get();
+  const { data: existingRows, error: fetchError } = await supabase
+    .from('presences')
+    .select('*')
+    .eq('seance_id', sessionId);
+  if (fetchError) throw new HttpError(500, fetchError.message);
+
   const pendingQr = new Set(
-    existing.docs
-      .map((doc) => withId<Presence>(doc.id, doc.data()))
+    (existingRows || [])
+      .map(mapPresence)
       .filter((presence) => presence.mode === 'qr' && presence.validation === 'en_attente')
       .map((presence) => presence.etudiantId),
   );
 
   const byStudent = new Map(group.etudiants.map((student) => [student.id, student]));
-  const batch = db.batch();
   const now = new Date().toISOString();
-  let saved = 0;
+  const upserts = [];
   for (const record of records) {
     // QR requests are a separate decision: the web save must not silently validate them.
     if (pendingQr.has(record.etudiantId)) continue;
     const student = byStudent.get(record.etudiantId);
-    const id = `${sessionId}_${record.etudiantId}`;
-    batch.set(
-      db.collection('presences').doc(id),
-      {
-        seanceId: sessionId,
-        etudiantId: record.etudiantId,
-        etudiantNom: student?.nom || 'Étudiant',
-        statut: record.statut,
-        mode: 'web',
-        validation: 'validee',
-        horodatage: now,
-        moduleId: session.moduleId,
-        groupeId: session.groupeId,
-        enseignantId: session.enseignantId,
-        departement: session.departement,
-        faculte: session.faculte,
-      } satisfies Omit<Presence, 'id'>,
-      { merge: true },
-    );
-    saved += 1;
+    upserts.push({
+      id: `${sessionId}_${record.etudiantId}`,
+      seance_id: sessionId,
+      etudiant_id: record.etudiantId,
+      etudiant_nom: student?.nom || 'Étudiant',
+      statut: record.statut,
+      mode: 'web',
+      validation: 'validee',
+      horodatage: now,
+      module_id: session.moduleId,
+      groupe_id: session.groupeId,
+      enseignant_id: session.enseignantId,
+      departement: session.departement,
+      faculte: session.faculte,
+    });
   }
-  if (saved > 0) await batch.commit();
+
+  if (upserts.length > 0) {
+    const { error } = await supabase
+      .from('presences')
+      .upsert(upserts, { onConflict: 'id' });
+    if (error) throw new HttpError(500, error.message);
+  }
+
   await writeAudit({
     actor,
     action: 'APPEL_ENREGISTRE',
     entite: 'seance',
     entiteId: sessionId,
-    metadata: { count: saved, skippedPendingQr: pendingQr.size },
+    metadata: { count: upserts.length, skippedPendingQr: pendingQr.size },
   });
-  return { saved };
+  return { saved: upserts.length };
 }
 
 export async function closeAttendance(
@@ -137,10 +148,15 @@ export async function closeAttendance(
     throw new HttpError(409, 'L’appel est déjà clôturé.');
   }
   const group = await getGroup(session.groupeId);
-  const presences = await db.collection('presences').where('seanceId', '==', sessionId).get();
+  const { data: presenceRows, error: fetchError } = await supabase
+    .from('presences')
+    .select('*')
+    .eq('seance_id', sessionId);
+  if (fetchError) throw new HttpError(500, fetchError.message);
+
   const existing = new Map(
-    presences.docs.map((doc) => {
-      const p = withId<Presence>(doc.id, doc.data());
+    (presenceRows || []).map((row) => {
+      const p = mapPresence(row);
       return [p.etudiantId, p];
     }),
   );
@@ -157,29 +173,40 @@ export async function closeAttendance(
   }
 
   const now = new Date().toISOString();
-  const batch = db.batch();
   const missing: { id: string; nom: string }[] = [];
+  const missingRows = [];
   for (const student of group.etudiants) {
     if (!existing.has(student.id)) {
       missing.push(student);
-      const id = `${sessionId}_${student.id}`;
-      batch.set(db.collection('presences').doc(id), {
-        seanceId: sessionId,
-        etudiantId: student.id,
-        etudiantNom: student.nom,
+      missingRows.push({
+        id: `${sessionId}_${student.id}`,
+        seance_id: sessionId,
+        etudiant_id: student.id,
+        etudiant_nom: student.nom,
         statut: 'absent',
         mode: 'web',
         horodatage: now,
-        moduleId: session.moduleId,
-        groupeId: session.groupeId,
-        enseignantId: session.enseignantId,
+        module_id: session.moduleId,
+        groupe_id: session.groupeId,
+        enseignant_id: session.enseignantId,
         departement: session.departement,
         faculte: session.faculte,
-      } satisfies Omit<Presence, 'id'>);
+      });
     }
   }
-  batch.update(db.collection('seances').doc(sessionId), { appelClosAt: now });
-  await batch.commit();
+
+  if (missingRows.length > 0) {
+    const { error: insertError } = await supabase
+      .from('presences')
+      .upsert(missingRows, { onConflict: 'id', ignoreDuplicates: true });
+    if (insertError) throw new HttpError(500, insertError.message);
+  }
+
+  const { error: closeError } = await supabase
+    .from('seances')
+    .update({ appel_clos_at: now })
+    .eq('id', sessionId);
+  if (closeError) throw new HttpError(500, closeError.message);
 
   const absentStudents = group.etudiants.filter((student) => {
     const presence = existing.get(student.id);
@@ -213,9 +240,14 @@ export async function submitJustification(params: {
   fichierNom: string;
 }): Promise<Justification> {
   const { presenceId, actor, fichier, fichierNom } = params;
-  const presenceSnap = await db.collection('presences').doc(presenceId).get();
-  if (!presenceSnap.exists) throw new HttpError(404, 'Absence introuvable.');
-  const presence = withId<Presence>(presenceSnap.id, presenceSnap.data());
+  const { data: presenceRow, error: presenceError } = await supabase
+    .from('presences')
+    .select('*')
+    .eq('id', presenceId)
+    .maybeSingle();
+  if (presenceError) throw new HttpError(500, presenceError.message);
+  if (!presenceRow) throw new HttpError(404, 'Absence introuvable.');
+  const presence = mapPresence(presenceRow);
   if (actor.role !== 'A1' || presence.etudiantId !== actor.uid) {
     throw new HttpError(403, 'Vous ne pouvez justifier que vos propres absences.');
   }
@@ -223,14 +255,13 @@ export async function submitJustification(params: {
     throw new HttpError(422, 'Cette présence n’est pas une absence.');
   }
 
-  const existing = await db
-    .collection('justificatifs')
-    .where('presenceId', '==', presenceId)
-    .get();
-  const blocking = existing.docs
-    .map((doc) => doc.data() as Justification)
-    .find((j) => j.statut === 'en_attente' || j.statut === 'accepte');
-  if (blocking) {
+  const { data: existingRows } = await supabase
+    .from('justificatifs')
+    .select('id, statut')
+    .eq('presence_id', presenceId)
+    .in('statut', ['en_attente', 'accepte'])
+    .limit(1);
+  if (existingRows?.length) {
     throw new HttpError(409, 'Un justificatif est déjà en attente ou accepté pour cette absence.');
   }
 
@@ -261,7 +292,34 @@ export async function submitJustification(params: {
     enseignantId: session.enseignantId,
     seanceDate: session.jour,
   };
-  await db.collection('justificatifs').doc(justification.id).set(justification);
+
+  const { error: insertError } = await supabase.from('justificatifs').insert({
+    id: justification.id,
+    presence_id: justification.presenceId,
+    seance_id: justification.seanceId,
+    etudiant_id: justification.etudiantId,
+    etudiant_nom: justification.etudiantNom,
+    module_id: justification.moduleId,
+    module_intitule: justification.moduleIntitule,
+    fichier: justification.fichier,
+    fichier_nom: justification.fichierNom,
+    statut: justification.statut,
+    motif: justification.motif,
+    validateur_id: null,
+    submitted_at: justification.submittedAt,
+    decided_at: null,
+    departement: justification.departement,
+    faculte: justification.faculte,
+    enseignant_id: justification.enseignantId,
+    seance_date: justification.seanceDate,
+  });
+  if (insertError) {
+    if (insertError.code === '23505') {
+      throw new HttpError(409, 'Un justificatif est déjà en attente ou accepté pour cette absence.');
+    }
+    throw new HttpError(500, insertError.message);
+  }
+
   await notifyN1Department(session.departement, {
     type: 'justificatif',
     titre: 'Nouveau justificatif',
@@ -285,19 +343,23 @@ export async function listJustifications(
   if (!['N1', 'N2', 'N3'].includes(actor.role)) {
     throw new HttpError(403, 'Accès non autorisé aux justificatifs.');
   }
-  let query = db.collection('justificatifs') as FirebaseFirestore.Query;
+  let query = supabase
+    .from('justificatifs')
+    .select('*')
+    .order('submitted_at', { ascending: false });
+
   if (actor.role === 'N1') {
     if (!actor.departement) throw new HttpError(403, 'Département non configuré.');
-    query = query.where('departement', '==', actor.departement);
+    query = query.eq('departement', actor.departement);
   } else if (actor.role === 'N2') {
     if (!actor.faculte) throw new HttpError(403, 'Faculté non configurée.');
-    query = query.where('faculte', '==', actor.faculte);
+    query = query.eq('faculte', actor.faculte);
   }
-  if (statut) query = query.where('statut', '==', statut);
-  const snap = await query.get();
-  return snap.docs
-    .map((doc) => (withId<Justification>(doc.id, doc.data())))
-    .sort((a, b) => (a.submittedAt < b.submittedAt ? 1 : -1));
+  if (statut) query = query.eq('statut', statut);
+
+  const { data, error } = await query;
+  if (error) throw new HttpError(500, error.message);
+  return (data || []).map(mapJustification);
 }
 
 export async function decideJustification(params: {
@@ -313,10 +375,8 @@ export async function decideJustification(params: {
   if (statut === 'refuse' && !motif.trim()) {
     throw new HttpError(422, 'Un motif est obligatoire en cas de refus.');
   }
-  const ref = db.collection('justificatifs').doc(id);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpError(404, 'Justificatif introuvable.');
-  const current = withId<Justification>(snap.id, snap.data());
+
+  const current = await getJustification(id);
   if (current.departement !== actor.departement) {
     throw new HttpError(403, 'Justificatif hors de votre département.');
   }
@@ -325,13 +385,20 @@ export async function decideJustification(params: {
   }
 
   const now = new Date().toISOString();
-  await ref.update({
-    statut,
-    motif: motif.trim(),
-    validateurId: actor.uid,
-    decidedAt: now,
-  });
-  const updated = { ...current, statut, motif: motif.trim(), validateurId: actor.uid, decidedAt: now };
+  const { data: updatedRow, error: updateError } = await supabase
+    .from('justificatifs')
+    .update({
+      statut,
+      motif: motif.trim(),
+      validateur_id: actor.uid,
+      decided_at: now,
+    })
+    .eq('id', id)
+    .eq('statut', 'en_attente')
+    .select('*')
+    .single();
+  if (updateError) throw new HttpError(500, updateError.message);
+  const updated = mapJustification(updatedRow);
 
   await notifyUser(current.etudiantId, {
     type: 'justificatif',
@@ -344,8 +411,12 @@ export async function decideJustification(params: {
   });
 
   if (statut === 'refuse') {
-    const presenceSnap = await db.collection('presences').doc(current.presenceId).get();
-    const groupId = (presenceSnap.data()?.groupeId as string) || '';
+    const { data: presenceRow } = await supabase
+      .from('presences')
+      .select('groupe_id')
+      .eq('id', current.presenceId)
+      .maybeSingle();
+    const groupId = presenceRow?.groupe_id ? String(presenceRow.groupe_id) : '';
     if (groupId) {
       await checkThresholdForStudent({
         studentId: current.etudiantId,
@@ -368,7 +439,12 @@ export async function decideJustification(params: {
 }
 
 export async function getJustification(id: string): Promise<Justification> {
-  const snap = await db.collection('justificatifs').doc(id).get();
-  if (!snap.exists) throw new HttpError(404, 'Justificatif introuvable.');
-  return withId<Justification>(snap.id, snap.data());
+  const { data, error } = await supabase
+    .from('justificatifs')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, 'Justificatif introuvable.');
+  return mapJustification(data);
 }

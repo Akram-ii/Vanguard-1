@@ -20,6 +20,8 @@ import type { AbsenceDashboard, StudentAbsenceView } from '../../shared/types';
 import { apiFetch, downloadWithAuth } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
+import { WorkflowTimeline } from '../components/WorkflowTimeline';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
 
 export function StudentAbsencesPage() {
@@ -31,21 +33,28 @@ export function StudentAbsencesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       setData(await apiFetch<AbsenceDashboard>('/me/absences'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de charger les absences.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
+
+  useRealtimeTableSync(
+    ['presences', 'justificatifs', 'seances', 'modules'],
+    () => {
+      void load(true);
+    },
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -198,6 +207,37 @@ export function StudentAbsencesPage() {
                   )}
                 </Stack>
               </Stack>
+              <Box sx={{ mt: 2 }}>
+                <WorkflowTimeline
+                  title="Workflow W2 — Suivi du justificatif"
+                  steps={[
+                    {
+                      label: 'Appel enregistré (non justifiée)',
+                      status: 'done',
+                      timestamp: absence.presence.horodatage,
+                    },
+                    {
+                      label: 'Dépôt du justificatif étudiant',
+                      status: absence.justification ? 'done' : 'current',
+                      timestamp: absence.justification?.submittedAt,
+                      detail: absence.justification?.fichierNom,
+                    },
+                    {
+                      label: 'Décision N1 & recalcul du taux',
+                      status:
+                        absence.justification?.statut === 'accepte'
+                          ? 'done'
+                          : absence.justification?.statut === 'refuse'
+                            ? 'error'
+                            : absence.justification
+                              ? 'current'
+                              : 'upcoming',
+                      timestamp: absence.justification?.decidedAt,
+                      detail: absence.justification?.motif || undefined,
+                    },
+                  ]}
+                />
+              </Box>
             </CardContent>
           </Card>
         ))}
@@ -231,7 +271,7 @@ export function StudentAbsencesPage() {
               />
             </Button>
             <Typography variant="caption" color="text.secondary">
-              Aucun nom n’est saisi : l’identité est celle du compte Firebase connecté.
+              Aucun nom n’est saisi : l’identité est celle du compte Supabase connecté.
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
             <DialogActions sx={{ px: 0 }}>

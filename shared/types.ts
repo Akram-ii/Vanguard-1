@@ -210,3 +210,97 @@ export interface DemoAccount {
   role: Role;
   description: string;
 }
+
+export interface RattrapageRequest {
+  id: string;
+  replacesSeanceId: string;
+  moduleId: string;
+  moduleIntitule: string;
+  type: SessionType;
+  groupeId: string;
+  groupeLibelle: string;
+  enseignantId: string;
+  enseignantNom: string;
+  salleCode: string;
+  salleLibelle: string;
+  jour: string;
+  creneau: TimeSlot;
+  semestre: string;
+  departement: string;
+  faculte: string;
+  statut: 'en_attente' | 'confirmee' | 'refusee';
+  motif: string;
+  decisionMotif?: string;
+  createdAt?: string;
+  decidedAt?: string;
+  degradedR13?: boolean;
+  originalSession?: Session | null;
+}
+
+export interface GroupAttendanceReportRow {
+  etudiantId: string;
+  etudiantNom: string;
+  seancesTenues: number;
+  presents: number;
+  absents: number;
+  justifiees: number;
+  injustifiees: number;
+  taux: number;
+  tauxInjustifie: number;
+  seuil: number;
+  alerte: boolean;
+}
+
+export interface GroupAttendanceReport {
+  groupId: string;
+  groupLibelle: string;
+  departement: string;
+  moduleId: string | null;
+  moduleIntitule: string;
+  generatedAt: string;
+  rows: GroupAttendanceReportRow[];
+}
+
+export interface ExclusionCandidate {
+  etudiantId: string;
+  etudiantNom: string;
+  moduleId: string;
+  moduleIntitule: string;
+  groupeId: string;
+  groupeLibelle: string;
+  departement: string;
+  faculte: string;
+  seancesTenues: number;
+  absencesInjustifiees: number;
+  tauxInjustifie: number;
+  seuil: number;
+}
+
+export interface ExclusionCase {
+  id: string;
+  etudiantId: string;
+  etudiantNom: string;
+  moduleId: string;
+  moduleIntitule: string;
+  groupeId: string;
+  departement: string;
+  faculte: string;
+  tauxInjustifie: number;
+  seuil: number;
+  statut: 'proposee' | 'confirmee' | 'rejetee';
+  avisN1: string;
+  motifN2?: string;
+  proposeePar: string;
+  proposeeAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  verificationCode?: string;
+  verificationQrDataUrl?: string;
+  progresTransmittedAt?: string;
+  progresKey?: string;
+}
+
+export interface SystemResilienceStatus {
+  r13Degraded: boolean;
+  progresDegraded: boolean;
+}

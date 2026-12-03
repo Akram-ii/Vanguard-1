@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AuthUser } from '../auth.js';
 import type { Resource, ResourceType, ResourceVersion } from '../../shared/types.js';
-import { db } from '../firebase.js';
+import { mapResource, mapResourceVersion, supabase } from '../supabase.js';
 import { canManageModule, canReadResource } from '../rbac.js';
-import { HttpError, safeJoin, withId } from '../utils.js';
+import { HttpError, safeJoin } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { getGroup, getModule } from './sessions.js';
 
@@ -88,8 +88,12 @@ export async function createResource(params: {
   }
   const stored = await storeFile(file, `resources/${moduleId}`);
   const now = new Date().toISOString();
-  const teacher = await db.collection('users').doc(actor.uid).get();
-  const auteurNom = (teacher.data()?.nom as string) || actor.email || 'Enseignant';
+  const { data: teacher } = await supabase
+    .from('users')
+    .select('nom')
+    .eq('id', actor.uid)
+    .maybeSingle();
+  const auteurNom = (teacher?.nom as string) || actor.email || 'Enseignant';
   const resourceId = `RESS-${randomUUID()}`;
   const title = intitule.trim() || file.originalname.replace(/\.[^.]+$/, '');
   const resource: Resource = {
@@ -112,23 +116,47 @@ export async function createResource(params: {
     currentVersion: 1,
     telechargements: 0,
   };
-  const version: ResourceVersion = {
-    id: 'v1',
+
+  const { error: resError } = await supabase.from('ressources').insert({
+    id: resourceId,
+    module_id: moduleId,
+    intitule: title,
+    type: resource.type,
     version: 1,
+    current_version: 1,
     fichier: stored.relativePath,
-    fichierNom: file.originalname,
+    fichier_nom: file.originalname,
     mime: file.mimetype,
     taille: file.size,
-    auteurId: actor.uid,
-    auteurNom,
+    auteur_id: actor.uid,
+    auteur_nom: auteurNom,
+    date: now,
+    audience_groupe_id: audienceGroupeId || null,
+    departement: module.departement,
+    faculte: module.faculte,
+    module_intitule: module.intitule,
+    telechargements: 0,
+  });
+  if (resError) throw new HttpError(500, resError.message);
+
+  const { error: verError } = await supabase.from('ressource_versions').insert({
+    id: 'v1',
+    resource_id: resourceId,
+    version: 1,
+    fichier: stored.relativePath,
+    fichier_nom: file.originalname,
+    mime: file.mimetype,
+    taille: file.size,
+    auteur_id: actor.uid,
+    auteur_nom: auteurNom,
     date: now,
     commentaire: 'Version initiale',
-  };
+  });
+  if (verError) {
+    await supabase.from('ressources').delete().eq('id', resourceId);
+    throw new HttpError(500, verError.message);
+  }
 
-  const batch = db.batch();
-  batch.set(db.collection('ressources').doc(resourceId), resource);
-  batch.set(db.collection('ressources').doc(resourceId).collection('versions').doc('v1'), version);
-  await batch.commit();
   await writeAudit({
     actor,
     action: 'RESSOURCE_DEPOSEE',
@@ -147,45 +175,61 @@ export async function addResourceVersion(params: {
 }): Promise<Resource> {
   const { actor, resourceId, file, commentaire } = params;
   validateUpload(file);
-  const snap = await db.collection('ressources').doc(resourceId).get();
-  if (!snap.exists) throw new HttpError(404, 'Ressource introuvable.');
-  const resource = withId<Resource>(snap.id, snap.data());
+  const { data: resRow, error: fetchError } = await supabase
+    .from('ressources')
+    .select('*')
+    .eq('id', resourceId)
+    .maybeSingle();
+  if (fetchError) throw new HttpError(500, fetchError.message);
+  if (!resRow) throw new HttpError(404, 'Ressource introuvable.');
+  const resource = mapResource(resRow);
   const module = await getModule(resource.moduleId);
   if (!canManageModule(actor, module)) {
     throw new HttpError(403, 'Vous ne pouvez versionner que les modules que vous enseignez.');
   }
   const stored = await storeFile(file, `resources/${resource.moduleId}`);
   const now = new Date().toISOString();
-  const teacher = await db.collection('users').doc(actor.uid).get();
-  const auteurNom = (teacher.data()?.nom as string) || actor.email || 'Enseignant';
+  const { data: teacher } = await supabase
+    .from('users')
+    .select('nom')
+    .eq('id', actor.uid)
+    .maybeSingle();
+  const auteurNom = (teacher?.nom as string) || actor.email || 'Enseignant';
   const nextVersion = resource.currentVersion + 1;
-  const version: ResourceVersion = {
+
+  const { error: verError } = await supabase.from('ressource_versions').insert({
     id: `v${nextVersion}`,
+    resource_id: resourceId,
     version: nextVersion,
     fichier: stored.relativePath,
-    fichierNom: file.originalname,
+    fichier_nom: file.originalname,
     mime: file.mimetype,
     taille: file.size,
-    auteurId: actor.uid,
-    auteurNom,
+    auteur_id: actor.uid,
+    auteur_nom: auteurNom,
     date: now,
     commentaire: commentaire?.trim() || `Version ${nextVersion}`,
-  };
-
-  const batch = db.batch();
-  batch.set(db.collection('ressources').doc(resourceId).collection('versions').doc(version.id), version);
-  batch.update(db.collection('ressources').doc(resourceId), {
-    version: nextVersion,
-    currentVersion: nextVersion,
-    fichier: stored.relativePath,
-    fichierNom: file.originalname,
-    mime: file.mimetype,
-    taille: file.size,
-    date: now,
-    auteurId: actor.uid,
-    auteurNom,
   });
-  await batch.commit();
+  if (verError) throw new HttpError(500, verError.message);
+
+  const { data: updatedRow, error: updateError } = await supabase
+    .from('ressources')
+    .update({
+      version: nextVersion,
+      current_version: nextVersion,
+      fichier: stored.relativePath,
+      fichier_nom: file.originalname,
+      mime: file.mimetype,
+      taille: file.size,
+      date: now,
+      auteur_id: actor.uid,
+      auteur_nom: auteurNom,
+    })
+    .eq('id', resourceId)
+    .select('*')
+    .single();
+  if (updateError) throw new HttpError(500, updateError.message);
+
   await writeAudit({
     actor,
     action: 'RESSOURCE_VERSIONNEE',
@@ -193,26 +237,36 @@ export async function addResourceVersion(params: {
     entiteId: resourceId,
     metadata: { version: nextVersion },
   });
-  return { ...resource, version: nextVersion, currentVersion: nextVersion, fichier: stored.relativePath };
+  return mapResource(updatedRow);
 }
 
 export async function getResourceDetail(
   resourceId: string,
   actor: AuthUser,
 ): Promise<{ resource: Resource; versions: ResourceVersion[] }> {
-  const snap = await db.collection('ressources').doc(resourceId).get();
-  if (!snap.exists) throw new HttpError(404, 'Ressource introuvable.');
-  const resource = withId<Resource>(snap.id, snap.data());
-  if (!canReadResource(actor, resource)) throw new HttpError(403, 'Accès à cette ressource non autorisé.');
-  const versionsSnap = await db
-    .collection('ressources')
-    .doc(resourceId)
-    .collection('versions')
-    .get();
-  const versions = versionsSnap.docs
-    .map((doc) => (withId<ResourceVersion>(doc.id, doc.data())))
-    .sort((a, b) => b.version - a.version);
-  return { resource, versions };
+  const { data: resRow, error: fetchError } = await supabase
+    .from('ressources')
+    .select('*')
+    .eq('id', resourceId)
+    .maybeSingle();
+  if (fetchError) throw new HttpError(500, fetchError.message);
+  if (!resRow) throw new HttpError(404, 'Ressource introuvable.');
+  const resource = mapResource(resRow);
+  if (!canReadResource(actor, resource)) {
+    throw new HttpError(403, 'Accès à cette ressource non autorisé.');
+  }
+
+  const { data: versionRows, error: verError } = await supabase
+    .from('ressource_versions')
+    .select('*')
+    .eq('resource_id', resourceId)
+    .order('version', { ascending: false });
+  if (verError) throw new HttpError(500, verError.message);
+
+  return {
+    resource,
+    versions: (versionRows || []).map(mapResourceVersion),
+  };
 }
 
 export async function getResourceForDownload(
@@ -231,25 +285,36 @@ export async function getResourceForDownload(
   } catch {
     throw new HttpError(404, 'Fichier introuvable sur le disque.');
   }
-  await db.collection('ressources').doc(resourceId).update({
-    telechargements: (resource.telechargements || 0) + 1,
-  });
+
+  await supabase
+    .from('ressources')
+    .update({ telechargements: (resource.telechargements || 0) + 1 })
+    .eq('id', resourceId);
+
   return { resource, version, absolutePath };
 }
 
 export async function listResources(moduleId: string, actor: AuthUser): Promise<Resource[]> {
   const module = await getModule(moduleId);
-  if (!canReadResource(actor, {
-    moduleId,
-    departement: module.departement,
-    faculte: module.faculte,
-    audienceGroupeId: null,
-  })) {
+  if (
+    !canReadResource(actor, {
+      moduleId,
+      departement: module.departement,
+      faculte: module.faculte,
+      audienceGroupeId: null,
+    })
+  ) {
     throw new HttpError(403, 'Accès au module non autorisé.');
   }
-  const snap = await db.collection('ressources').where('moduleId', '==', moduleId).get();
-  return snap.docs
-    .map((doc) => (withId<Resource>(doc.id, doc.data())))
-    .filter((resource) => canReadResource(actor, resource))
-    .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  const { data, error } = await supabase
+    .from('ressources')
+    .select('*')
+    .eq('module_id', moduleId)
+    .order('date', { ascending: false });
+  if (error) throw new HttpError(500, error.message);
+
+  return (data || [])
+    .map(mapResource)
+    .filter((resource) => canReadResource(actor, resource));
 }

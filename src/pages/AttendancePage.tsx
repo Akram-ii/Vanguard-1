@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -29,6 +29,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
 import { usePresences } from '../hooks/usePresences';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
 
 interface RosterResponse {
@@ -63,30 +64,63 @@ export function AttendancePage() {
   const [qrError, setQrError] = useState<string | null>(null);
   const [validatingId, setValidatingId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const prevPresenceSigRef = useRef<Record<string, string>>({});
+
+  const load = useCallback(async (silent = false) => {
     if (!id) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await apiFetch<RosterResponse>(`/sessions/${id}/roster`);
       setRoster(data);
-      const next: Record<string, PresenceStatus> = {};
-      for (const student of data.students) {
-        next[student.id] = student.presence?.statut || 'present';
+      if (!silent) {
+        const next: Record<string, PresenceStatus> = {};
+        const sigs: Record<string, string> = {};
+        for (const student of data.students) {
+          next[student.id] = student.presence?.statut || 'present';
+          if (student.presence) {
+            sigs[student.id] = `${student.presence.statut}:${student.presence.horodatage}:${student.presence.validation || ''}`;
+          }
+        }
+        prevPresenceSigRef.current = sigs;
+        setStatuses(next);
       }
-      setStatuses(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de charger la liste d’appel.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id]);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
   const { presences } = usePresences(id);
+
+  useEffect(() => {
+    if (!presences.length) return;
+    const prevSigs = prevPresenceSigRef.current;
+    const updates: Record<string, PresenceStatus> = {};
+    for (const p of presences) {
+      const sig = `${p.statut}:${p.horodatage}:${p.validation || ''}`;
+      if (prevSigs[p.etudiantId] !== sig) {
+        prevSigs[p.etudiantId] = sig;
+        updates[p.etudiantId] = p.statut;
+      }
+    }
+    if (Object.keys(updates).length > 0) {
+      setStatuses((current) => ({ ...current, ...updates }));
+    }
+  }, [presences]);
+
+  useRealtimeTableSync(
+    ['seances', 'groupe_etudiants'],
+    () => {
+      void load(true);
+    },
+    Boolean(id),
+  );
   const savedAbsences = presences.filter((presence) => presence.statut === 'absent').length;
   const canRecord = role === 'A2' && roster?.session.enseignantId === user?.uid;
   const pendingScans = presences.filter(
@@ -429,7 +463,7 @@ export function AttendancePage() {
               </Typography>
               <Stack component="ul" spacing={1} sx={{ pl: 2, m: 0 }}>
                 <Typography component="li" variant="body2">
-                  Identité dérivée du jeton Firebase, jamais d’un nom saisi.
+                  Identité dérivée du jeton Supabase, jamais d’un nom saisi.
                 </Typography>
                 <Typography component="li" variant="body2">
                   Un document de présence déterministe par séance et par étudiant.

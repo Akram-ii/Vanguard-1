@@ -1,6 +1,8 @@
 import type { AuthUser } from '../auth.js';
 import type {
   AbsenceDashboard,
+  GroupAttendanceReport,
+  GroupAttendanceReportRow,
   Justification,
   Module,
   Presence,
@@ -8,26 +10,37 @@ import type {
   Session,
   StudentAbsenceView,
 } from '../../shared/types.js';
-import { db } from '../firebase.js';
-import { sessionEnd, withId } from '../utils.js';
+import {
+  mapGroup,
+  mapJustification,
+  mapModule,
+  mapPresence,
+  mapSession,
+  supabase,
+} from '../supabase.js';
+import { canManageDepartment } from '../rbac.js';
+import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 
-async function getModule(moduleId: string): Promise<Module | null> {
-  const snap = await db.collection('modules').doc(moduleId).get();
-  if (!snap.exists) return null;
-  return withId<Module>(snap.id, snap.data());
+async function getModuleOrNull(moduleId: string): Promise<Module | null> {
+  const { data } = await supabase
+    .from('modules')
+    .select('*')
+    .eq('id', moduleId)
+    .maybeSingle();
+  return data ? mapModule(data) : null;
 }
 
 async function getGroupId(studentId: string, moduleId: string): Promise<string | null> {
-  const snap = await db
-    .collection('presences')
-    .where('etudiantId', '==', studentId)
-    .where('moduleId', '==', moduleId)
+  const { data } = await supabase
+    .from('presences')
+    .select('groupe_id')
+    .eq('etudiant_id', studentId)
+    .eq('module_id', moduleId)
     .limit(1)
-    .get();
-  if (!snap.empty) return (snap.docs[0].data() as Presence).groupeId || null;
-  return null;
+    .maybeSingle();
+  return data?.groupe_id ? String(data.groupe_id) : null;
 }
 
 export async function computeRateSummary(
@@ -35,7 +48,7 @@ export async function computeRateSummary(
   moduleId: string,
   groupId?: string,
 ): Promise<RateSummary | null> {
-  const module = await getModule(moduleId);
+  const module = await getModuleOrNull(moduleId);
   if (!module) return null;
   const resolvedGroup = groupId || (await getGroupId(studentId, moduleId));
   if (!resolvedGroup) {
@@ -53,28 +66,29 @@ export async function computeRateSummary(
     };
   }
 
-  const [sessionsSnap, presencesSnap, justificationsSnap] = await Promise.all([
-    db
-      .collection('seances')
-      .where('moduleId', '==', moduleId)
-      .where('groupeId', '==', resolvedGroup)
-      .get(),
-    db
-      .collection('presences')
-      .where('etudiantId', '==', studentId)
-      .where('moduleId', '==', moduleId)
-      .get(),
-    db
-      .collection('justificatifs')
-      .where('etudiantId', '==', studentId)
-      .where('moduleId', '==', moduleId)
-      .get(),
-  ]);
+  const [{ data: sessionsRows }, { data: presencesRows }, { data: justificationsRows }] =
+    await Promise.all([
+      supabase
+        .from('seances')
+        .select('*')
+        .eq('module_id', moduleId)
+        .eq('groupe_id', resolvedGroup),
+      supabase
+        .from('presences')
+        .select('*')
+        .eq('etudiant_id', studentId)
+        .eq('module_id', moduleId),
+      supabase
+        .from('justificatifs')
+        .select('*')
+        .eq('etudiant_id', studentId)
+        .eq('module_id', moduleId),
+    ]);
 
   const now = new Date();
   const held = new Set(
-    sessionsSnap.docs
-      .map((doc) => (withId<Session>(doc.id, doc.data())))
+    (sessionsRows || [])
+      .map(mapSession)
       .filter(
         (session) =>
           (session.statut === 'publiee' || session.statut === 'rattrapage') &&
@@ -84,16 +98,16 @@ export async function computeRateSummary(
   );
 
   const acceptedByPresence = new Set(
-    justificationsSnap.docs
-      .map((doc) => (withId<Justification>(doc.id, doc.data())))
+    (justificationsRows || [])
+      .map(mapJustification)
       .filter((j) => j.statut === 'accepte')
       .map((j) => j.presenceId),
   );
 
   let absences = 0;
   let absencesJustifiees = 0;
-  for (const doc of presencesSnap.docs) {
-    const presence = withId<Presence>(doc.id, doc.data());
+  for (const row of presencesRows || []) {
+    const presence = mapPresence(row);
     if (!held.has(presence.seanceId) || presence.statut !== 'absent') continue;
     absences += 1;
     if (acceptedByPresence.has(presence.id)) absencesJustifiees += 1;
@@ -129,17 +143,17 @@ export async function checkThresholdForStudent(params: {
   const summary = await computeRateSummary(studentId, moduleId, groupId);
   if (!summary || !summary.alerte) return summary;
 
-  const module = await getModule(moduleId);
+  const module = await getModuleOrNull(moduleId);
   if (!module) return summary;
 
   const notificationId = `seuil_${moduleId}`;
-  const studentNotification = await db
-    .collection('users')
-    .doc(studentId)
-    .collection('notifications')
-    .doc(notificationId)
-    .get();
-  if (studentNotification.exists) return summary;
+  const { data: existingNotif } = await supabase
+    .from('notifications')
+    .select('id')
+    .eq('user_id', studentId)
+    .eq('dedup_key', notificationId)
+    .maybeSingle();
+  if (existingNotif) return summary;
 
   const percent = Math.round(summary.tauxInjustifie * 100);
   const threshold = Math.round(summary.seuil * 100);
@@ -188,15 +202,20 @@ export async function getStudentAbsenceDashboard(
     if (summary) summaries.push(summary);
   }
 
-  const [presencesSnap, justificationsSnap] = await Promise.all([
-    db.collection('presences').where('etudiantId', '==', studentId).get(),
-    db.collection('justificatifs').where('etudiantId', '==', studentId).get(),
+  const [{ data: presencesRows }, { data: justificationsRows }] = await Promise.all([
+    supabase
+      .from('presences')
+      .select('*')
+      .eq('etudiant_id', studentId)
+      .eq('statut', 'absent'),
+    supabase
+      .from('justificatifs')
+      .select('*')
+      .eq('etudiant_id', studentId)
+      .order('submitted_at', { ascending: false }),
   ]);
 
-  const justifications = justificationsSnap.docs
-    .map((doc) => (withId<Justification>(doc.id, doc.data())))
-    .sort((a, b) => (a.submittedAt < b.submittedAt ? 1 : -1));
-
+  const justifications = (justificationsRows || []).map(mapJustification);
   const byPresence = new Map<string, Justification>();
   for (const justification of justifications) {
     if (!byPresence.has(justification.presenceId)) {
@@ -204,17 +223,18 @@ export async function getStudentAbsenceDashboard(
     }
   }
 
-  const absences = presencesSnap.docs
-    .map((doc) => (withId<Presence>(doc.id, doc.data())))
-    .filter((presence) => presence.statut === 'absent');
-
+  const absences: Presence[] = (presencesRows || []).map(mapPresence);
   const sessionIds = [...new Set(absences.map((presence) => presence.seanceId))];
-  const sessionDocs = await Promise.all(
-    sessionIds.map((id) => db.collection('seances').doc(id).get()),
-  );
   const sessions = new Map<string, Session>();
-  for (const doc of sessionDocs) {
-    if (doc.exists) sessions.set(doc.id, withId<Session>(doc.id, doc.data()));
+  if (sessionIds.length) {
+    const { data: sessionRows } = await supabase
+      .from('seances')
+      .select('*')
+      .in('id', sessionIds);
+    for (const row of sessionRows || []) {
+      const session = mapSession(row);
+      sessions.set(session.id, session);
+    }
   }
 
   const views: StudentAbsenceView[] = absences
@@ -230,4 +250,178 @@ export async function getStudentAbsenceDashboard(
     });
 
   return { summaries, absences: views };
+}
+
+export async function updateModuleThreshold(
+  moduleId: string,
+  seuilAbsence: number,
+  actor: AuthUser,
+): Promise<Module> {
+  const mod = await getModuleOrNull(moduleId);
+  if (!mod) throw new HttpError(404, 'Module introuvable.');
+  if (!canManageDepartment(actor, mod.departement)) {
+    throw new HttpError(403, 'Seul le chef de département peut configurer le seuil d’un module de son département.');
+  }
+
+  const { data, error } = await supabase
+    .from('modules')
+    .update({ seuil_absence: seuilAbsence })
+    .eq('id', moduleId)
+    .select('*')
+    .single();
+  if (error) throw new HttpError(500, error.message);
+
+  await writeAudit({
+    actor,
+    action: 'SEUIL_MODULE_MODIFIE',
+    entite: 'module',
+    entiteId: moduleId,
+    metadata: { ancienSeuil: mod.seuilAbsence, nouveauSeuil: seuilAbsence },
+  });
+
+  return mapModule(data);
+}
+
+export async function getGroupAttendanceReport(
+  groupId: string,
+  moduleId: string | undefined,
+  actor: AuthUser,
+): Promise<GroupAttendanceReport> {
+  if (!['N1', 'N2', 'N3', 'A2'].includes(actor.role)) {
+    throw new HttpError(403, 'Rapport d’assiduité réservé aux enseignants et responsables.');
+  }
+
+  const { data: groupRow, error: groupErr } = await supabase
+    .from('groupes')
+    .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+    .eq('id', groupId)
+    .maybeSingle();
+  if (groupErr) throw new HttpError(500, groupErr.message);
+  if (!groupRow) throw new HttpError(404, 'Groupe introuvable.');
+
+  const members = Array.isArray(groupRow.groupe_etudiants)
+    ? (groupRow.groupe_etudiants as Record<string, unknown>[])
+    : [];
+  const group = mapGroup(groupRow, members);
+
+  if (actor.role === 'N1' && actor.departement !== group.departement) {
+    throw new HttpError(403, 'Groupe hors de votre département.');
+  }
+  if (actor.role === 'N2' && actor.faculte !== group.faculte) {
+    throw new HttpError(403, 'Groupe hors de votre faculté.');
+  }
+  if (actor.role === 'A2' && moduleId && !(actor.moduleIds || []).includes(moduleId)) {
+    throw new HttpError(403, 'Module non enseigné.');
+  }
+
+  let mod: Module | null = null;
+  if (moduleId) {
+    mod = await getModuleOrNull(moduleId);
+    if (!mod) throw new HttpError(404, 'Module introuvable.');
+  }
+
+  let sessionQuery = supabase.from('seances').select('*').eq('groupe_id', groupId);
+  let presenceQuery = supabase.from('presences').select('*').eq('groupe_id', groupId);
+  let justQuery = supabase.from('justificatifs').select('*').eq('statut', 'accepte');
+
+  if (moduleId) {
+    sessionQuery = sessionQuery.eq('module_id', moduleId);
+    presenceQuery = presenceQuery.eq('module_id', moduleId);
+    justQuery = justQuery.eq('module_id', moduleId);
+  }
+
+  const [{ data: sessionRows }, { data: presenceRows }, { data: justRows }] = await Promise.all([
+    sessionQuery,
+    presenceQuery,
+    justQuery,
+  ]);
+
+  const now = new Date();
+  const heldSessions = (sessionRows || [])
+    .map(mapSession)
+    .filter(
+      (s) =>
+        (s.statut === 'publiee' || s.statut === 'rattrapage') &&
+        (sessionEnd(s) <= now || Boolean(s.appelClosAt)),
+    );
+  const heldIds = new Set(heldSessions.map((s) => s.id));
+  const acceptedPresenceIds = new Set((justRows || []).map((r) => String(r.presence_id)));
+
+  const byStudent = new Map<string, Presence[]>();
+  for (const row of presenceRows || []) {
+    const p = mapPresence(row);
+    if (!heldIds.has(p.seanceId)) continue;
+    const list = byStudent.get(p.etudiantId) || [];
+    list.push(p);
+    byStudent.set(p.etudiantId, list);
+  }
+
+  const seuil = mod?.seuilAbsence ?? 0.25;
+  const seancesTenues = heldIds.size;
+
+  const rows: GroupAttendanceReportRow[] = group.etudiants.map((student) => {
+    const list = byStudent.get(student.id) || [];
+    const absents = list.filter((p) => p.statut === 'absent');
+    const presents = list.filter((p) => p.statut === 'present').length;
+    const justifiees = absents.filter((p) => acceptedPresenceIds.has(p.id)).length;
+    const injustifiees = absents.length - justifiees;
+    const taux = seancesTenues ? absents.length / seancesTenues : 0;
+    const tauxInjustifie = seancesTenues ? injustifiees / seancesTenues : 0;
+    return {
+      etudiantId: student.id,
+      etudiantNom: student.nom,
+      seancesTenues,
+      presents,
+      absents: absents.length,
+      justifiees,
+      injustifiees,
+      taux,
+      tauxInjustifie,
+      seuil,
+      alerte: seancesTenues > 0 && tauxInjustifie >= seuil,
+    };
+  });
+
+  return {
+    groupId: group.id,
+    groupLibelle: group.libelle,
+    departement: group.departement,
+    moduleId: mod?.id || null,
+    moduleIntitule: mod?.intitule || 'Tous les modules du groupe',
+    generatedAt: new Date().toISOString(),
+    rows,
+  };
+}
+
+export function buildGroupAttendanceCsv(report: GroupAttendanceReport): string {
+  const escape = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
+  const header = [
+    'ID Étudiant',
+    'Nom',
+    'Séances tenues',
+    'Présences',
+    'Absences totales',
+    'Justifiées',
+    'Injustifiées',
+    'Taux global (%)',
+    'Taux injustifié (%)',
+    'Seuil (%)',
+    'Statut',
+  ].join(';');
+  const lines = report.rows.map((r) =>
+    [
+      escape(r.etudiantId),
+      escape(r.etudiantNom),
+      r.seancesTenues,
+      r.presents,
+      r.absents,
+      r.justifiees,
+      r.injustifiees,
+      Math.round(r.taux * 100),
+      Math.round(r.tauxInjustifie * 100),
+      Math.round(r.seuil * 100),
+      escape(r.alerte ? 'SEUIL DÉPASSÉ' : 'Conforme'),
+    ].join(';'),
+  );
+  return `\uFEFF${[header, ...lines].join('\r\n')}`;
 }
