@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
@@ -11,11 +12,38 @@ import { UPLOAD_ROOT } from './services/resources.js';
 const app = express();
 const port = Number(process.env.PORT || 4000);
 
+const configuredOrigins = (process.env.APP_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+function isLanOrLocalOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+    if (host.startsWith('192.168.') || host.startsWith('10.')) return true;
+    const match172 = /^172\.(\d+)\./.exec(host);
+    if (match172) {
+      const second = Number(match172[1]);
+      if (second >= 16 && second <= 31) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 app.use(
   cors({
-    origin: process.env.APP_ORIGIN
-      ? process.env.APP_ORIGIN.split(',').map((origin) => origin.trim())
-      : true,
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (configuredOrigins.includes(origin) || isLanOrLocalOrigin(origin)) {
+        return callback(null, true);
+      }
+      if (!configuredOrigins.length) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
   }),
 );
@@ -56,8 +84,34 @@ if (fs.existsSync(dist)) {
   });
 }
 
-app.listen(port, () => {
+function getLanAddresses(): string[] {
+  const result: string[] = [];
+  const nets = os.networkInterfaces();
+  for (const entries of Object.values(nets)) {
+    for (const entry of entries || []) {
+      if (entry.family === 'IPv4' && !entry.internal) {
+        result.push(entry.address);
+      }
+    }
+  }
+  return result;
+}
+
+app.listen(port, '0.0.0.0', () => {
   console.log(`API R2 Pédagogie : http://localhost:${port}`);
+  const lanIps = getLanAddresses();
+  if (lanIps.length) {
+    console.log(`Accès réseau local (Vite) : ${lanIps.map((ip) => `http://${ip}:5173`).join(' | ')}`);
+  }
   console.log(`Swagger : http://localhost:${port}/api/docs`);
   console.log(`Uploads : ${UPLOAD_ROOT}`);
+  if (
+    process.env.SUPABASE_URL &&
+    process.env.VITE_SUPABASE_URL &&
+    process.env.SUPABASE_URL !== process.env.VITE_SUPABASE_URL
+  ) {
+    console.warn(
+      `[ATTENTION] SUPABASE_URL (${process.env.SUPABASE_URL}) != VITE_SUPABASE_URL (${process.env.VITE_SUPABASE_URL})`,
+    );
+  }
 });

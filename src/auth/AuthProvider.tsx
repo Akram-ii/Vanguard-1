@@ -9,7 +9,7 @@ import {
 } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { AuthClaims, Role, UserProfile } from '../../shared/types';
-import { apiFetch } from '../api';
+import { ApiError, apiFetch } from '../api';
 import { supabase } from '../supabase';
 
 export interface AuthSessionUser {
@@ -51,6 +51,7 @@ function extractClaims(session: Session | null): AuthClaims | null {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthSessionUser | null>(null);
   const [claims, setClaims] = useState<AuthClaims | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<MeResponse['profile']>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,14 +61,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const applySession = (session: Session | null) => {
       if (!active) return;
-      setError(null);
       if (!session?.user) {
         setUser(null);
         setClaims(null);
+        setAccessToken(null);
         setProfile(null);
         setLoading(false);
         return;
       }
+      setError(null);
       if (session.access_token) {
         void supabase.realtime.setAuth(session.access_token);
       }
@@ -75,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!nextClaims) {
         setUser({ uid: session.user.id, email: session.user.email });
         setClaims(null);
+        setAccessToken(session.access_token || null);
         setProfile(null);
         setError('Ce compte n’a pas de rôle. Lancez « npm run seed » puis reconnectez-vous.');
         setLoading(false);
@@ -82,11 +85,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setUser({ uid: session.user.id, email: session.user.email });
       setClaims(nextClaims);
+      setAccessToken(session.access_token || null);
     };
 
-    void supabase.auth.getSession().then(({ data }) => {
-      applySession(data.session);
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        applySession(data.session);
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
       applySession(session);
@@ -99,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!user || !claims) return;
+    if (!user || !claims || !accessToken) return;
     let active = true;
 
     const loadMe = (silent = false) => {
@@ -107,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       apiFetch<MeResponse>('/me')
         .then((me) => {
           if (!active) return;
+          setError(null);
           setProfile(me.profile);
           setClaims({
             role: me.role,
@@ -116,10 +126,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             moduleIds: me.moduleIds,
           });
         })
-        .catch((err) => {
+        .catch(async (err) => {
           if (!active) return;
           setProfile(null);
-          setError(err instanceof Error ? err.message : 'Erreur de connexion.');
+          const message = err instanceof Error ? err.message : 'Erreur de connexion.';
+          if (err instanceof ApiError && err.status === 401) {
+            // Clear stale/cross-project localStorage session so the login screen stays clean & reusable.
+            await supabase.auth.signOut().catch(() => undefined);
+            if (!active) return;
+            setUser(null);
+            setClaims(null);
+            setAccessToken(null);
+          }
+          setError(message);
         })
         .finally(() => {
           if (active && !silent) setLoading(false);
@@ -148,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       void supabase.removeChannel(channel);
     };
-  }, [user?.uid, claims?.role]);
+  }, [user?.uid, claims?.role, accessToken]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     setError(null);
@@ -157,6 +176,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    setError(null);
     await supabase.auth.signOut();
   }, []);
 

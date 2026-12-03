@@ -368,7 +368,11 @@ router.get(
 router.get(
   '/sessions/:id/qr/token',
   asyncHandler(async (req, res) => {
-    const data = await issueQrToken(String(req.params.id), req.user as AuthUser);
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const xfHost = typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined;
+    const xfProto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : 'http';
+    const requestOrigin = originHeader || (xfHost ? `${xfProto}://${xfHost}` : undefined);
+    const data = await issueQrToken(String(req.params.id), req.user as AuthUser, requestOrigin);
     res.json(data);
   }),
 );

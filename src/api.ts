@@ -11,25 +11,62 @@ export class ApiError extends Error {
   }
 }
 
-async function authHeaders(): Promise<HeadersInit> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new ApiError(401, 'Vous devez être connecté.');
-  return { Authorization: `Bearer ${token}` };
+async function getAccessToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh) {
+    const { data } = await supabase.auth.getSession();
+    const session = data.session;
+    if (session?.access_token) {
+      const expiresMs = (session.expires_at ?? 0) * 1000;
+      const expiringSoon = expiresMs > 0 && expiresMs < Date.now() + 60_000;
+      if (!expiringSoon) {
+        return session.access_token;
+      }
+    }
+  }
+
+  const { data: refreshed, error } = await supabase.auth.refreshSession();
+  if (!error && refreshed.session?.access_token) {
+    void supabase.realtime.setAuth(refreshed.session.access_token);
+    return refreshed.session.access_token;
+  }
+
+  const { data: fallback } = await supabase.auth.getSession();
+  const fallbackToken = fallback.session?.access_token;
+  if (!fallbackToken) throw new ApiError(401, 'Vous devez être connecté.');
+  return fallbackToken;
+}
+
+async function performFetch(
+  path: string,
+  options: RequestInit,
+  token: string,
+): Promise<Response> {
+  const headers = new Headers(options.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  if (options.body && !(options.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return fetch(`/api${path}`, { ...options, headers });
 }
 
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const headers = new Headers(options.headers);
-  const authHeader = await authHeaders();
-  Object.entries(authHeader).forEach(([key, value]) => headers.set(key, value));
-  if (options.body && !(options.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json');
+  const token = await getAccessToken(false);
+  let response = await performFetch(path, options, token);
+
+  if (response.status === 401) {
+    try {
+      const refreshedToken = await getAccessToken(true);
+      if (refreshedToken !== token) {
+        response = await performFetch(path, options, refreshedToken);
+      }
+    } catch {
+      // Keep original 401 response for error handling below.
+    }
   }
 
-  const response = await fetch(`/api${path}`, { ...options, headers });
   const contentType = response.headers.get('content-type') || '';
   const payload = contentType.includes('application/json')
     ? await response.json()
@@ -50,10 +87,22 @@ export async function apiFetch<T>(
 }
 
 export async function downloadWithAuth(path: string, filename: string): Promise<void> {
-  const headers = new Headers();
-  const authHeader = await authHeaders();
-  Object.entries(authHeader).forEach(([key, value]) => headers.set(key, value));
-  const response = await fetch(`/api${path}`, { headers });
+  const token = await getAccessToken(false);
+  let response = await fetch(`/api${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 401) {
+    try {
+      const refreshedToken = await getAccessToken(true);
+      if (refreshedToken !== token) {
+        response = await fetch(`/api${path}`, {
+          headers: { Authorization: `Bearer ${refreshedToken}` },
+        });
+      }
+    } catch {
+      // Keep original 401 response.
+    }
+  }
   if (!response.ok) {
     let message = `Téléchargement impossible (${response.status}).`;
     try {

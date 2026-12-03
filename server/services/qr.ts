@@ -84,6 +84,7 @@ function assertPublished(session: Session): void {
 export async function issueQrToken(
   sessionId: string,
   actor: AuthUser,
+  requestOrigin?: string,
 ): Promise<{
   token: string;
   expiresAt: string;
@@ -99,7 +100,16 @@ export async function issueQrToken(
   assertPublished(session);
   assertScanWindow(session);
   const { token, payload } = issueSignedToken(sessionId);
-  const scanUrl = `${PUBLIC_URL}/scan?token=${encodeURIComponent(token)}`;
+  const configuredPublic = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '');
+  const useRequestOrigin =
+    requestOrigin &&
+    (!configuredPublic ||
+      configuredPublic.includes('localhost') ||
+      configuredPublic.includes('127.0.0.1'));
+  const baseUrl = useRequestOrigin
+    ? requestOrigin.replace(/\/$/, '')
+    : configuredPublic || PUBLIC_URL;
+  const scanUrl = `${baseUrl}/scan?token=${encodeURIComponent(token)}`;
   const dataUrl = await QRCode.toDataURL(scanUrl, {
     width: 360,
     margin: 1,

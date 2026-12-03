@@ -17,6 +17,16 @@ declare global {
   }
 }
 
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const [, payload] = token.split('.');
+    if (!payload) return null;
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export async function requireAuth(
   req: Request,
   res: Response,
@@ -32,6 +42,30 @@ export async function requireAuth(
 
     const { data, error } = await supabase.auth.getUser(token);
     if (error || !data.user) {
+      const payload = decodeJwtPayload(token);
+      const serverUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+      const iss = typeof payload?.iss === 'string' ? payload.iss : '';
+      const exp = typeof payload?.exp === 'number' ? payload.exp : 0;
+
+      console.warn('[auth] getUser rejected token:', {
+        reason: error?.message || 'no user',
+        iss,
+        serverUrl,
+        nowSec: Math.floor(Date.now() / 1000),
+        exp,
+      });
+
+      if (iss && serverUrl && !iss.startsWith(serverUrl)) {
+        res.status(401).json({
+          error:
+            'Session invalide : le navigateur est connecté à un autre projet Supabase. Reconnectez-vous.',
+        });
+        return;
+      }
+      if (exp && exp < Math.floor(Date.now() / 1000)) {
+        res.status(401).json({ error: 'Session expirée. Reconnectez-vous.' });
+        return;
+      }
       res.status(401).json({ error: 'Session invalide ou expirée.' });
       return;
     }
