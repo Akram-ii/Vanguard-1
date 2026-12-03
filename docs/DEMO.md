@@ -19,6 +19,7 @@ Mot de passe de tous les comptes : **`Demo123!`**.
    - Créer une séance valide (ex. G2, M2, Dr. Leila Mansouri, B201, demain) → **Publier** → passage en `publiee`, verrouillage, timeline W1 mise à jour, export `.ics` / PDF.
 2. **Enseignant (`enseignant@demo.local`) — Appel QR & Web + Rattrapage W4**
    - Ouvrir la séance du jour → **Faire l’appel** → **Afficher le QR**.
+   - Le QR est disponible pour toute séance publiée ou rattrapage, même hors créneau (mode démo). Si la séance du jour a été annulée lors d’une démo précédente, ouvrir la séance de rattrapage ou relancer `npm run seed`.
    - Étudiant A (`etudiant.a@demo.local`) ouvre le lien de scan → **Envoyer ma présence** → validation temps réel côté enseignant.
    - Mettre Sara (`etudiant.b@demo.local`) absente → **Clôturer**.
    - Optionnel : cliquer **Rattrapage** sur une séance publiée et montrer la validation N1 (W4).

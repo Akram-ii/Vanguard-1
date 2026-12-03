@@ -2,7 +2,6 @@ import QRCode from 'qrcode';
 import type { AuthUser } from '../auth.js';
 import type { Presence, PresenceValidation, Session } from '../../shared/types.js';
 import { mapPresence, supabase } from '../supabase.js';
-import { canRecordAttendance } from '../rbac.js';
 import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
@@ -10,9 +9,14 @@ import { getQrTtlSeconds, issueSignedToken, verifySignedToken } from './qrToken.
 import { getSession } from './sessions.js';
 
 const WINDOW_MINUTES = Number(process.env.QR_SCAN_WINDOW_MINUTES || 15);
+const ENFORCE_WINDOW = process.env.QR_ENFORCE_WINDOW === 'true';
 const PUBLIC_URL = (process.env.APP_PUBLIC_URL || 'http://localhost:5173').replace(/\/$/, '');
 
 function assertScanWindow(session: Session): void {
+  // En mode démonstration (par défaut), le QR peut être affiché et scanné à
+  // tout moment pour une séance publiée. Mettre QR_ENFORCE_WINDOW=true pour
+  // n'autoriser le scan que dans la fenêtre ± QR_SCAN_WINDOW_MINUTES.
+  if (!ENFORCE_WINDOW) return;
   const start = new Date(`${session.jour}T${session.creneau.debut}:00`);
   const end = sessionEnd(session);
   const margin = WINDOW_MINUTES * 60_000;
@@ -44,8 +48,14 @@ export async function issueQrToken(
   windowMinutes: number;
 }> {
   const session = await getSession(sessionId);
-  if (!canRecordAttendance(actor, session)) {
+  if (actor.role !== 'A2' || actor.uid !== session.enseignantId) {
     throw new HttpError(403, 'Seul l’enseignant titulaire peut afficher le QR de cette séance.');
+  }
+  if (session.statut === 'annulee') {
+    throw new HttpError(
+      409,
+      'Cette séance est annulée : aucun QR ne peut être affiché. Ouvre la séance de rattrapage éventuelle.',
+    );
   }
   assertPublished(session);
   assertScanWindow(session);
@@ -183,8 +193,11 @@ export async function validateQrScan(params: {
 }): Promise<Presence> {
   const { sessionId, etudiantId, decision, actor } = params;
   const session = await getSession(sessionId);
-  if (!canRecordAttendance(actor, session)) {
+  if (actor.role !== 'A2' || actor.uid !== session.enseignantId) {
     throw new HttpError(403, 'Seul l’enseignant titulaire peut valider les scans.');
+  }
+  if (session.statut === 'annulee') {
+    throw new HttpError(409, 'Cette séance est annulée : les scans ne peuvent pas être validés.');
   }
   assertPublished(session);
   if (session.appelClosAt) {

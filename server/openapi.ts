@@ -492,8 +492,11 @@ export const openapi = {
         parameters: [pathId('id', 'Identifiant de la séance')],
         responses: {
           '200': jsonResponse('Jeton QR, URL de scan et image data-URL', { $ref: '#/components/schemas/QrToken' }),
-          '403': errorResponse,
-          '409': { ...errorResponse, description: 'Séance non publiée ou hors fenêtre de scan' },
+          '403': { ...errorResponse, description: 'Rôle non enseignant ou enseignant non titulaire' },
+          '409': {
+            ...errorResponse,
+            description: 'Séance annulée ou non publiée, ou hors fenêtre si QR_ENFORCE_WINDOW=true',
+          },
         },
       },
     },

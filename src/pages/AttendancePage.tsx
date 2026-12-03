@@ -433,8 +433,9 @@ export function AttendancePage() {
                 <Typography variant="h3">Appel QR</Typography>
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                Le QR tourne toutes les 90 secondes et n’est valable qu’autour du créneau.
-                L’étudiant scanne avec son propre compte, puis vous validez sa demande.
+                Le QR tourne toutes les 90 secondes. L’étudiant scanne avec son propre compte,
+                puis vous validez sa demande. Le contrôle de la fenêtre horaire est activable
+                côté serveur avec <code>QR_ENFORCE_WINDOW=true</code>.
               </Typography>
               <Button
                 variant="outlined"
@@ -445,11 +446,19 @@ export function AttendancePage() {
                   setQrError(null);
                   setQrOpen(true);
                 }}
-                disabled={!canRecord || Boolean(session.appelClosAt)}
+                disabled={
+                  !canRecord || session.statut === 'annulee' || Boolean(session.appelClosAt)
+                }
               >
                 Afficher le QR de la séance
               </Button>
-              {!canRecord && (
+              {session.statut === 'annulee' && (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                  Cette séance est annulée. Affiche le QR depuis la séance de rattrapage
+                  correspondante dans l’emploi du temps.
+                </Alert>
+              )}
+              {!canRecord && session.statut !== 'annulee' && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
                   Lecture seule : seul l’enseignant titulaire peut ouvrir le QR.
                 </Typography>
@@ -532,6 +541,11 @@ export function AttendancePage() {
           </Stack>
         </DialogContent>
         <DialogActions>
+          {qrError && (
+            <Button onClick={() => void loadQr()} disabled={qrLoading}>
+              Réessayer
+            </Button>
+          )}
           <Button onClick={() => setQrOpen(false)}>Fermer</Button>
         </DialogActions>
       </Dialog>
