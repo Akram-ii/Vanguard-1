@@ -11,7 +11,7 @@ export function BrandBar({ height = 4 }: { height?: number }) {
       sx={{
         height,
         width: '100%',
-        background: `linear-gradient(90deg, ${brand.red} 0%, ${brand.red} 33%, ${brand.green} 33%, ${brand.green} 66%, ${brand.azure} 66%, ${brand.azure} 100%)`,
+        backgroundColor: brand.navy,
       }}
     />
   );

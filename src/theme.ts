@@ -8,29 +8,29 @@ import { alpha, createTheme } from '@mui/material/styles';
  * Tech Azure    #0088CC — connectivité, innovation
  */
 export const brand = {
-  red: '#E32619',
-  redDark: '#B71C10',
-  redSoft: '#FDECEA',
-  green: '#00A651',
-  greenDark: '#007C3C',
-  greenSoft: '#E7F7EE',
-  navy: '#102A43',
-  navyDeep: '#0A1C2E',
-  navyMid: '#1B3A57',
-  azure: '#0088CC',
-  azureDark: '#006DA3',
-  azureSoft: '#E6F4FB',
+  red: '#D92D20',
+  redDark: '#991B1B',
+  redSoft: '#FEF2F2',
+  green: '#027A48',
+  greenDark: '#065F46',
+  greenSoft: '#ECFDF5',
+  navy: '#1E293B',
+  navyDeep: '#0F172A',
+  navyMid: '#334155',
+  azure: '#0284C7',
+  azureDark: '#0369A1',
+  azureSoft: '#E0F2FE',
   amber: '#B45309',
-  amberSoft: '#FDF3E3',
-  danger: '#B42318',
-  dangerSoft: '#FDECEA',
-  ink: '#102A43',
-  textSecondary: '#52647A',
-  border: '#E3E9F0',
-  borderStrong: '#D4DEE9',
-  canvas: '#F4F6FA',
+  amberSoft: '#FFFBEB',
+  danger: '#B91C1C',
+  dangerSoft: '#FEF2F2',
+  ink: '#0F172A',
+  textSecondary: '#475569',
+  border: '#CBD5E1',
+  borderStrong: '#94A3B8',
+  canvas: '#F8FAFC',
   paper: '#FFFFFF',
-  muted: '#8294A8',
+  muted: '#64748B',
 };
 
 const DISPLAY = '"Sora", "Inter", "Segoe UI", system-ui, sans-serif';
@@ -110,8 +110,6 @@ export const theme = createTheme({
         body: {
           backgroundColor: brand.canvas,
           color: brand.ink,
-          backgroundImage:
-            'radial-gradient(1200px 600px at 100% -10%, rgba(0, 136, 204, 0.05), transparent 60%)',
         },
         '::selection': { backgroundColor: alpha(brand.red, 0.16) },
         '::-webkit-scrollbar': { width: 10, height: 10 },
@@ -128,10 +126,8 @@ export const theme = createTheme({
           '&:hover': { transform: 'translateY(-2px)', boxShadow: SHADOW_HOVER },
         },
         '.brand-gradient-text': {
-          background: `linear-gradient(120deg, ${brand.navy} 0%, ${brand.azure} 55%, ${brand.green} 100%)`,
-          WebkitBackgroundClip: 'text',
-          WebkitTextFillColor: 'transparent',
-          backgroundClip: 'text',
+          color: brand.navy,
+          fontWeight: 800,
         },
         '.no-scrollbar': {
           scrollbarWidth: 'none',
@@ -191,11 +187,12 @@ export const theme = createTheme({
       defaultProps: { disableElevation: true },
       styleOverrides: {
         root: {
-          borderRadius: 10,
+          borderRadius: 12,
           paddingInline: 18,
           minHeight: 40,
-          fontWeight: 700,
-          transition: 'background-color 180ms ease, box-shadow 180ms ease, border-color 180ms ease',
+          fontWeight: 650,
+          textTransform: 'none',
+          transition: 'all 160ms ease',
           '&:focus-visible': {
             outline: `2px solid ${alpha(brand.azure, 0.7)}`,
             outlineOffset: 2,
@@ -211,19 +208,21 @@ export const theme = createTheme({
         },
         sizeSmall: { minHeight: 34, paddingInline: 14 },
         containedPrimary: {
-          background: `linear-gradient(135deg, ${brand.navy} 0%, ${brand.navyDeep} 100%)`,
-          boxShadow: `0 8px 18px ${alpha(brand.navy, 0.2)}`,
+          backgroundColor: brand.navy,
+          color: '#ffffff',
+          boxShadow: 'none',
           '&:hover': {
-            background: `linear-gradient(135deg, ${brand.navyMid} 0%, ${brand.navy} 100%)`,
-            boxShadow: `0 10px 24px ${alpha(brand.navy, 0.26)}`,
+            backgroundColor: brand.navyMid,
+            boxShadow: 'none',
           },
         },
         containedSecondary: {
-          background: `linear-gradient(135deg, ${brand.red} 0%, ${brand.redDark} 100%)`,
-          boxShadow: `0 8px 18px ${alpha(brand.red, 0.24)}`,
+          backgroundColor: brand.red,
+          color: '#ffffff',
+          boxShadow: 'none',
           '&:hover': {
-            background: `linear-gradient(135deg, #EF4634 0%, ${brand.red} 100%)`,
-            boxShadow: `0 10px 24px ${alpha(brand.red, 0.3)}`,
+            backgroundColor: brand.redDark,
+            boxShadow: 'none',
           },
         },
         outlinedPrimary: {

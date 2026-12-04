@@ -29,9 +29,9 @@ export function PageHeader({
             aria-hidden
             sx={{
               width: 4,
-              height: 42,
+              height: 38,
               borderRadius: 2,
-              background: `linear-gradient(180deg, ${brand.red} 0%, ${brand.green} 55%, ${brand.azure} 100%)`,
+              backgroundColor: brand.navy,
               flexShrink: 0,
             }}
           />
