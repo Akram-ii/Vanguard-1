@@ -195,20 +195,26 @@ export function AppShell() {
                 '& .MuiListItemText-primary': { fontWeight: active ? 600 : 500, fontSize: '0.88rem' },
                 '&:hover': { backgroundColor: alpha('#fff', 0.06), color: '#fff' },
                 '&:hover .MuiListItemIcon-root': { color: '#fff' },
-                ...(active && {
-                  backgroundColor: alpha('#fff', 0.08),
+                // Élément actif sur fond vert foncé : texte et icône blancs, voile blanc léger et
+                // repère rouge du logo (jamais de vert sur vert).
+                '&.Mui-selected, &.Mui-selected:hover': {
+                  backgroundColor: alpha('#fff', 0.14),
                   color: '#fff',
+                },
+                '&.Mui-selected .MuiListItemIcon-root': { color: '#fff' },
+                '&.Mui-selected:hover': { backgroundColor: alpha('#fff', 0.18) },
+                ...(active && {
                   '&::before': {
                     content: '""',
                     position: 'absolute',
                     insetInlineStart: 0,
-                    top: '20%',
-                    bottom: '20%',
-                    width: 2,
-                    backgroundColor: brand.red,
+                    top: '18%',
+                    bottom: '18%',
+                    width: 3,
+                    borderRadius: 2,
+                    backgroundColor: brand.redBright,
                   },
                 }),
-                '&.Mui-selected:hover': { backgroundColor: alpha('#fff', 0.1) },
               }}
             >
               <ListItemIcon>{item.icon}</ListItemIcon>
@@ -313,8 +319,8 @@ export function AppShell() {
             {!desktop && (
               <Box
                 component="img"
-                src="/logo-emblem.png"
-                alt="Logo UBMA · UNISOL"
+                src="/logo-ubma.png"
+                alt="Logo Université Badji Mokhtar Annaba"
                 sx={{ height: 28, width: 'auto', display: 'block' }}
               />
             )}

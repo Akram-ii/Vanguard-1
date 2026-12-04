@@ -56,7 +56,7 @@ export async function buildAttendanceSheet(sessionId: string, actor: AuthUser): 
     { header: 'ID', key: 'id', width: 30, hidden: true },
   ];
   ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1D32' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0E3B24' } };
   for (const student of students) {
     const { prenom, nom } = splitName(student.nom);
     const current = student.presence?.statut;

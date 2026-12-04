@@ -119,32 +119,125 @@ function formatObject(obj: Record<string, unknown>): string {
     .join(' · ');
 }
 
-/** Détails d'une entrée du journal, en paires « libellé : valeur » au lieu de JSON brut. */
-export function AuditDetails({ metadata, compact = false }: { metadata?: Record<string, unknown>; compact?: boolean }) {
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Ordre d'affichage : la comparaison avant / après d'abord, puis les autres informations. */
+const FIRST_KEYS = ['motif', 'avis', 'decision', 'statut'];
+
+/**
+ * Comparaison « Avant / Après » : une ligne par champ, deux colonnes, les valeurs modifiées
+ * sont mises en évidence.
+ */
+function BeforeAfter({ avant, apres, fontSize }: { avant: Record<string, unknown>; apres: Record<string, unknown>; fontSize: string }) {
   const { tr } = useI18n();
-  const entries = Object.entries(metadata || [])
-    .map(([key, value]) => ({ key, label: KEY_LABELS[key] || key, text: formatValue(key, value) }))
-    .filter((e) => e.text);
-  if (!entries.length) return <Typography variant="caption" color="text.secondary">—</Typography>;
+  const keys = [...new Set([...Object.keys(avant), ...Object.keys(apres)])];
   return (
     <Box
-      component="dl"
       sx={{
-        m: 0,
         display: 'grid',
-        gridTemplateColumns: 'auto 1fr',
-        columnGap: 1,
-        rowGap: 0.25,
-        fontSize: compact ? '0.75rem' : '0.8rem',
-        color: 'text.secondary',
+        gridTemplateColumns: 'auto minmax(0, 1fr) minmax(0, 1fr)',
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 1,
+        overflow: 'hidden',
+        fontSize,
       }}
+      role="table"
+      aria-label={tr('Avant et après la modification')}
     >
-      {entries.map((e) => (
-        <Box key={e.key} sx={{ display: 'contents' }}>
-          <Box component="dt" sx={{ fontWeight: 600, color: 'text.primary', whiteSpace: 'nowrap' }}>{tr(e.label)}</Box>
-          <Box component="dd" sx={{ m: 0, overflowWrap: 'anywhere' }}>{e.text}</Box>
+      {['', tr('Avant'), tr('Après')].map((h, i) => (
+        <Box key={i} role="columnheader" sx={{ px: 1, py: 0.5, bgcolor: 'action.hover', fontWeight: 600, color: 'text.primary' }}>
+          {h}
         </Box>
       ))}
+      {keys.map((k) => {
+        const before = formatValue(k, avant[k]) || '—';
+        const after = formatValue(k, apres[k]) || '—';
+        const changed = before !== after;
+        return (
+          <Box key={k} role="row" sx={{ display: 'contents' }}>
+            <Box role="rowheader" sx={{ px: 1, py: 0.5, borderTop: 1, borderColor: 'divider', fontWeight: 600, color: 'text.primary', whiteSpace: 'nowrap' }}>
+              {tr(KEY_LABELS[k] || k)}
+            </Box>
+            <Box role="cell" sx={{ px: 1, py: 0.5, borderTop: 1, borderColor: 'divider', color: 'text.secondary', textDecoration: changed ? 'line-through' : 'none' }}>
+              {before}
+            </Box>
+            <Box
+              role="cell"
+              sx={{ px: 1, py: 0.5, borderTop: 1, borderColor: 'divider', color: changed ? 'text.primary' : 'text.secondary', fontWeight: changed ? 600 : 400 }}
+            >
+              {after}
+            </Box>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+/** Détails d'une entrée du journal : comparaison avant / après, puis une ligne séparée par information. */
+export function AuditDetails({ metadata, compact = false }: { metadata?: Record<string, unknown>; compact?: boolean }) {
+  const { tr } = useI18n();
+  const meta = metadata || {};
+  const fontSize = compact ? '0.75rem' : '0.8rem';
+  const hasComparison = isPlainObject(meta.avant) && isPlainObject(meta.apres);
+  const rank = (k: string) => (FIRST_KEYS.includes(k) ? FIRST_KEYS.indexOf(k) : FIRST_KEYS.length);
+  const entries = Object.entries(meta)
+    .filter(([key]) => !(hasComparison && (key === 'avant' || key === 'apres')))
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([key, value]) => {
+      // Objet imbriqué : un sous-champ par ligne plutôt qu'une phrase « a · b · c ».
+      let lines: { label: string; text: string }[] | null = null;
+      if (isPlainObject(value) && !('debut' in value && 'fin' in value && Object.keys(value).length === 2)) {
+        lines = Object.entries(value).map(([k, v]) => ({ label: KEY_LABELS[k] || k, text: formatValue(k, v) })).filter((l) => l.text);
+      } else if (Array.isArray(value) && value.some(isPlainObject)) {
+        // Liste de contraintes / conflits : un élément par ligne.
+        lines = value.map((v) => ({ label: '', text: isPlainObject(v) ? formatObject(v) : formatValue(key, v) })).filter((l) => l.text);
+      }
+      return { key, label: KEY_LABELS[key] || key, text: formatValue(key, value), lines };
+    })
+    .filter((e) => e.text);
+  if (!entries.length && !hasComparison) return <Typography variant="caption" color="text.secondary">—</Typography>;
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, fontSize, color: 'text.secondary' }}>
+      {hasComparison && <BeforeAfter avant={meta.avant as Record<string, unknown>} apres={meta.apres as Record<string, unknown>} fontSize={fontSize} />}
+      {entries.length > 0 && (
+        <Box component="dl" sx={{ m: 0 }}>
+          {entries.map((e, i) => (
+            <Box
+              key={e.key}
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(110px, auto) 1fr',
+                columnGap: 1,
+                py: 0.5,
+                borderTop: i ? 1 : 0,
+                borderColor: 'divider',
+              }}
+            >
+              <Box component="dt" sx={{ fontWeight: 600, color: 'text.primary' }}>{tr(e.label)}</Box>
+              <Box component="dd" sx={{ m: 0, overflowWrap: 'anywhere' }}>
+                {e.lines ? (
+                  e.lines.map((l, j) =>
+                    l.label ? (
+                      <Box key={`${l.label}-${j}`}>
+                        <Box component="span" sx={{ color: 'text.primary' }}>{tr(l.label)}</Box> : {l.text}
+                      </Box>
+                    ) : (
+                      <Box key={j} sx={{ pl: 1.25, position: 'relative', '&::before': { content: '"•"', position: 'absolute', left: 0 } }}>
+                        {l.text}
+                      </Box>
+                    ),
+                  )
+                ) : (
+                  e.text
+                )}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }

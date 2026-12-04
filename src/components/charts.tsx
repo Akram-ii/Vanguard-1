@@ -121,6 +121,8 @@ export interface BarDatum {
   value: number;
   color?: string;
   hint?: string;
+  /** Valeur de référence dessinée en pointillés sur la barre (ex. charge de référence). */
+  marker?: number;
 }
 
 export function BarChart({
@@ -134,7 +136,8 @@ export function BarChart({
   unit?: string;
   emptyLabel?: string;
 }) {
-  const max = Math.max(1, ...data.map((item) => item.value));
+  const max = Math.max(1, ...data.map((item) => Math.max(item.value, item.marker ?? 0)));
+  const scrollable = data.length > 12;
   if (!data.length) {
     return (
       <Box sx={{ height, display: 'grid', placeItems: 'center' }}>
@@ -145,7 +148,8 @@ export function BarChart({
     );
   }
   return (
-    <Box sx={{ position: 'relative' }}>
+    <Box sx={{ position: 'relative', overflowX: scrollable ? 'auto' : 'visible' }}>
+      <Box sx={{ position: 'relative', minWidth: scrollable ? data.length * 52 : undefined }}>
       <Box
         aria-hidden
         sx={{
@@ -196,7 +200,7 @@ export function BarChart({
                 {item.value}
                 {unit}
               </Typography>
-              <Box sx={{ flex: 1, width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+              <Box sx={{ flex: 1, width: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', position: 'relative' }}>
                 <Box
                   sx={{
                     width: '100%',
@@ -208,6 +212,18 @@ export function BarChart({
                     transition: 'height 400ms ease',
                   }}
                 />
+                {item.marker !== undefined && (
+                  <Box
+                    aria-hidden
+                    sx={{
+                      position: 'absolute',
+                      bottom: `${(item.marker / max) * 100}%`,
+                      width: '100%',
+                      maxWidth: 54,
+                      borderTop: `2px dashed ${brand.navy}`,
+                    }}
+                  />
+                )}
               </Box>
               <Typography
                 variant="caption"
@@ -220,6 +236,7 @@ export function BarChart({
             </Box>
           );
         })}
+      </Box>
       </Box>
     </Box>
   );

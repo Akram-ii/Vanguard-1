@@ -17,21 +17,22 @@ export function BrandLogo({
     <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
       <Box
         sx={{
-          width: size,
+          // Le logo de l'université est plus large que haut : la pastille suit ses proportions.
+          width: Math.round(size * 1.22),
           height: size,
           borderRadius: '6px',
           backgroundColor: '#ffffff',
           border: `1px solid ${inverted ? alpha('#ffffff', 0.16) : brand.border}`,
           display: 'grid',
           placeItems: 'center',
-          p: 0.55,
+          p: 0.25,
           flexShrink: 0,
         }}
       >
         <Box
           component="img"
-          src="/logo-emblem.png"
-          alt="Logo UBMA · UNISOL"
+          src="/logo-ubma.png"
+          alt="Logo Université Badji Mokhtar Annaba"
           sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
         />
       </Box>

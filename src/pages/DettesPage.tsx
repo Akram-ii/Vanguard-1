@@ -18,6 +18,8 @@ import { SEMESTER } from '../constants';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
 import { ResponsiveList } from '../components/ResponsiveList';
+import { DebtSimulator } from '../components/DebtSimulator';
+import type { Niveau } from '../../shared/lmdRules';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 
@@ -99,6 +101,17 @@ export function DettesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isN1 = role === 'N1';
+  const [studentLevel, setStudentLevel] = useState<Niveau>('L3');
+  useEffect(() => {
+    if (role !== 'A1') return;
+    apiFetch<{ groups: { id: string; niveau: string }[] }>('/catalog')
+      .then((data) => {
+        const niveau = data.groups.find((g) => (claims?.groupeIds || []).includes(g.id))?.niveau;
+        if (niveau && ['L1', 'L2', 'L3', 'M1', 'M2'].includes(niveau)) setStudentLevel(niveau as Niveau);
+      })
+      .catch(() => undefined);
+  }, [role, claims?.groupeIds]);
+  const debtNames = useMemo(() => dettes.map((d) => d.moduleIntitule), [dettes]);
 
   const load = useCallback(async () => {
     try {
@@ -213,6 +226,7 @@ export function DettesPage() {
               </CardContent>
             </Card>
           ))}
+          <DebtSimulator key={studentLevel} debtModules={debtNames} defaultLevel={studentLevel} />
         </Stack>
       ) : (
         <Card variant="outlined">

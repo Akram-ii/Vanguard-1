@@ -28,7 +28,7 @@ export default function App() {
   if (loading) {
     return (
       <Box sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-        <CircularProgress aria-label="Chargement de la session" />
+        <CircularProgress aria-label="Chargement de la session / Loading" />
       </Box>
     );
   }

@@ -906,7 +906,7 @@ export function TimetableCalendar({
                 </Stack>
                 <Divider />
                 <Typography variant="caption" color="text.secondary">
-                  {selected.departement} · {selected.faculte} · Semestre {selected.semestre}
+                  {selected.departement} · {selected.faculte} · {tr('Semestre')} {selected.semestre}
                 </Typography>
               </Stack>
             </DialogContent>

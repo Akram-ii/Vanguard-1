@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Role } from '../shared/types';
+import { EXTRA_COPY_2 } from './i18nExtra';
 
 export type Lang = 'fr' | 'en' | 'ar';
 
@@ -1760,7 +1761,7 @@ function translateText(text: string, lang: Lang): string {
   if (lang === 'en' && extraTranslation && /[\u0600-\u06FF]/.test(extraTranslation)) {
     return EN_COPY_FIXES[text] ?? text;
   }
-  return extraTranslation ?? text;
+  return extraTranslation ?? EXTRA_COPY_2[lang][text] ?? text;
 }
 
 interface I18nContextValue {

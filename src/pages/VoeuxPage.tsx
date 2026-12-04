@@ -159,7 +159,7 @@ function FicheVoeux({ detail, onSaved }: { detail: CampaignDetail; onSaved: (mes
                   sx={{ flex: 1 }}
                 />
                 {!locked && (
-                  <IconButton aria-label={`${tr('Retirer le vœu')} ${index + 1}`} onClick={() => setChoix(choix.filter((_, i) => i !== index))}>
+                  <IconButton color="error" aria-label={`${tr('Retirer le vœu')} ${index + 1}`} onClick={() => setChoix(choix.filter((_, i) => i !== index))}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                 )}

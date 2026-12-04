@@ -115,7 +115,7 @@ export async function sendTestNotification(): Promise<void> {
 async function showLocal(n: { id: string; titre: string; message: string; lien?: string }): Promise<void> {
   if (browserNotifState() !== 'granted') return;
   const reg = registration || (await navigator.serviceWorker.getRegistration());
-  const options: NotificationOptions = { body: n.message, icon: '/logo-mark.png', badge: '/logo-mark.png', tag: n.id, data: { url: n.lien || '/' } };
+  const options: NotificationOptions = { body: n.message, icon: '/icon-192.png', badge: '/icon-192.png', tag: n.id, data: { url: n.lien || '/' } };
   if (reg) await reg.showNotification(n.titre, options);
   else new Notification(n.titre, options);
 }

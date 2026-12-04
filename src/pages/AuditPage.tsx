@@ -77,7 +77,7 @@ export function AuditPage() {
 
   const actionStats = Object.entries(
     logs.reduce<Record<string, number>>((acc, log) => {
-      acc[log.action] = (acc[log.action] || 0) + 1;
+      acc[auditActionLabel(log.action)] = (acc[auditActionLabel(log.action)] || 0) + 1;
       return acc;
     }, {}),
   )
@@ -110,7 +110,7 @@ export function AuditPage() {
         subtitle="Journal horodaté des actions de validation et simulation du mode dégradé des API externes."
         actions={
           <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => void load(false)}>
-            Actualiser
+            {tr('Actualiser')}
           </Button>
         }
       />
@@ -198,7 +198,7 @@ export function AuditPage() {
       <Card>
         <CardContent>
           <Typography variant="h3" sx={{ mb: 2 }}>
-            Journal d’audit horodaté ({logs.length})
+            {tr('Journal d’audit horodaté')} ({logs.length})
           </Typography>
           {loading ? (
             <Box sx={{ display: 'grid', placeItems: 'center', py: 6 }}>
@@ -229,7 +229,7 @@ export function AuditPage() {
                         spacing={1}
                       >
                         <Chip
-                          label={log.action}
+                          label={tr(auditActionLabel(log.action))}
                           size="small"
                           variant="outlined"
                           color="primary"

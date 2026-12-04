@@ -1,34 +1,38 @@
 import { alpha, createTheme } from '@mui/material/styles';
 
 /**
- * Charte PUI · UBMA / UNISOL
- * Rouge institutionnel, vert, bleu marine et azur techniques.
- * Palette resserrée : pas de dégradés décoratifs ni de teintes saturées.
+ * Charte Université Badji Mokhtar Annaba — couleurs tirées du logo :
+ * rouge #E33D29 et vert #00A834 sur fond blanc. Les teintes « texte » sont assombries pour
+ * respecter le contraste WCAG AA (≥ 4,5:1 sur blanc) ; les teintes vives restent pour les accents.
+ * Le vert très foncé sert de couleur institutionnelle (barre latérale, boutons principaux).
  */
 export const brand = {
-  red: '#C5221F',
-  redDark: '#8A1412',
-  redSoft: '#FDF2F2',
-  green: '#0F7644',
-  greenDark: '#0A4E2C',
-  greenSoft: '#F0FDF4',
-  navy: '#0F1D32',
-  navyDeep: '#08101E',
-  navyMid: '#1E314D',
+  red: '#C8321F',
+  redBright: '#E33D29',
+  redDark: '#9A2416',
+  redSoft: '#FDF1EF',
+  green: '#007A2F',
+  greenBright: '#00A834',
+  greenDark: '#005A23',
+  greenSoft: '#EDF8F0',
+  // Couleur institutionnelle (anciennement « navy ») : vert profond dérivé du logo.
+  navy: '#0E3B24',
+  navyDeep: '#082615',
+  navyMid: '#1C5A38',
   azure: '#026AA2',
   azureDark: '#014A70',
   azureSoft: '#F0F9FF',
   amber: '#B45309',
   amberSoft: '#FFFBEB',
-  danger: '#B91C1C',
-  dangerSoft: '#FEF2F2',
-  ink: '#111827',
-  textSecondary: '#3F4A5A',
-  border: '#D5DCE6',
-  borderStrong: '#9AA7B8',
-  canvas: '#F5F6F8',
+  danger: '#B52C1B',
+  dangerSoft: '#FDF1EF',
+  ink: '#111A14',
+  textSecondary: '#3D4A42',
+  border: '#D6DED8',
+  borderStrong: '#9DADA2',
+  canvas: '#F5F7F5',
   paper: '#FFFFFF',
-  muted: '#6B7280',
+  muted: '#68756C',
 };
 
 const DISPLAY = '"Source Serif 4", Georgia, "Times New Roman", serif';
@@ -45,15 +49,17 @@ export const theme = createTheme({
       dark: brand.navyDeep,
       contrastText: '#ffffff',
     },
+    // Secondaire = vert du logo. Le rouge est réservé aux actions destructrices ou négatives
+    // (supprimer, refuser, absent, annuler) via la couleur « error ».
     secondary: {
-      main: brand.red,
-      light: '#A81B18',
-      dark: brand.redDark,
+      main: brand.green,
+      light: brand.greenBright,
+      dark: brand.greenDark,
       contrastText: '#ffffff',
     },
-    success: { main: brand.green, dark: brand.greenDark, light: '#3F8F68' },
+    success: { main: brand.green, dark: brand.greenDark, light: brand.greenBright },
     warning: { main: brand.amber, light: '#C97A1E', dark: '#8A3F07' },
-    error: { main: brand.danger, dark: '#8F1D14', light: '#C2544D' },
+    error: { main: brand.danger, dark: brand.redDark, light: brand.redBright },
     info: { main: brand.azure, dark: brand.azureDark, light: '#3D87A8' },
     background: { default: brand.canvas, paper: brand.paper },
     text: { primary: brand.ink, secondary: brand.textSecondary, disabled: brand.muted },
@@ -108,7 +114,7 @@ export const theme = createTheme({
           backgroundColor: brand.canvas,
           color: brand.ink,
         },
-        '::selection': { backgroundColor: alpha(brand.red, 0.16) },
+        '::selection': { backgroundColor: alpha(brand.greenBright, 0.2) },
         '::-webkit-scrollbar': { width: 8, height: 8 },
         '::-webkit-scrollbar-track': { background: 'transparent' },
         '::-webkit-scrollbar-thumb': {
@@ -206,11 +212,11 @@ export const theme = createTheme({
           },
         },
         containedSecondary: {
-          backgroundColor: brand.red,
+          backgroundColor: brand.green,
           color: '#ffffff',
           boxShadow: 'none',
           '&:hover': {
-            backgroundColor: brand.redDark,
+            backgroundColor: brand.greenDark,
             boxShadow: 'none',
           },
         },
@@ -223,11 +229,11 @@ export const theme = createTheme({
           },
         },
         outlinedSecondary: {
-          borderColor: alpha(brand.red, 0.35),
-          color: brand.redDark,
+          borderColor: alpha(brand.green, 0.35),
+          color: brand.greenDark,
           '&:hover': {
-            borderColor: brand.red,
-            backgroundColor: alpha(brand.red, 0.05),
+            borderColor: brand.green,
+            backgroundColor: alpha(brand.green, 0.05),
           },
         },
         text: { paddingInline: 10 },
@@ -338,11 +344,12 @@ export const theme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: 6,
+          // Sélection neutre sur fond clair (menus, listes) ; la barre latérale a son propre style.
           '&.Mui-selected': {
-            backgroundColor: alpha(brand.red, 0.08),
-            color: brand.redDark,
-            '& .MuiListItemIcon-root': { color: brand.redDark },
-            '&:hover': { backgroundColor: alpha(brand.red, 0.12) },
+            backgroundColor: alpha(brand.ink, 0.06),
+            color: brand.ink,
+            '& .MuiListItemIcon-root': { color: brand.ink },
+            '&:hover': { backgroundColor: alpha(brand.ink, 0.09) },
           },
         },
       },

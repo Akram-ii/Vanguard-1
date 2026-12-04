@@ -135,7 +135,7 @@ function GrilleEditor({
                 onChange={(e) => updateSlot(index, { fin: e.target.value })}
                 inputProps={{ 'aria-label': `${tr('Fin du créneau')} ${index + 1}` }}
               />
-              <IconButton
+              <IconButton color="error"
                 aria-label={`${tr('Retirer le créneau')} ${index + 1}`}
                 onClick={() => setSlots((current) => current.filter((_, i) => i !== index))}
               >
@@ -270,7 +270,7 @@ function ChargesPanel({ settings, onSaved }: { settings: DepartmentSettings; onS
                   inputProps={{ min: 0, max: 40, step: 0.5 }}
                   sx={{ width: 150 }}
                 />
-                <IconButton aria-label={`${tr('Retirer le grade')} ${charge.grade}`} onClick={() => setCharges(charges.filter((_, i) => i !== index))}>
+                <IconButton color="error" aria-label={`${tr('Retirer le grade')} ${charge.grade}`} onClick={() => setCharges(charges.filter((_, i) => i !== index))}>
                   <DeleteOutlineIcon fontSize="small" />
                 </IconButton>
               </Stack>
@@ -323,7 +323,7 @@ function ModulesPanel({ onSaved }: { onSaved: (message: string) => void }) {
       <CardContent>
         <Typography variant="h3" sx={{ mb: 0.5 }}>{tr('Suivi d’assiduité par module')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {tr('Une matière non comptée ne déclenche ni préavis ni alerte. Le préavis part une absence avant le seuil.')}
+          {tr('Une matière non comptée ne déclenche ni préavis ni alerte. Préavis à la dernière absence autorisée (le seuil), alerte au-delà.')}
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         <Box sx={{ overflowX: 'auto' }}>
@@ -596,7 +596,7 @@ export function CalendrierPanel({ onSaved }: { onSaved: (message: string) => voi
                 <TableCell>{p.dateDebut === p.dateFin ? fmt(p.dateDebut) : `${fmt(p.dateDebut)} → ${fmt(p.dateFin)}`}</TableCell>
                 {editable && (
                   <TableCell align="right">
-                    <IconButton aria-label={`${tr('Supprimer')} ${p.libelle}`} onClick={() => void remove(p.id)}>
+                    <IconButton color="error" aria-label={`${tr('Supprimer')} ${p.libelle}`} onClick={() => void remove(p.id)}>
                       <DeleteOutlineIcon fontSize="small" />
                     </IconButton>
                   </TableCell>

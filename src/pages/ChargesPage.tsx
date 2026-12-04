@@ -22,7 +22,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { LiveBadge } from '../components/LiveBadge';
 import { ResponsiveList } from '../components/ResponsiveList';
-import { ChartHeader, HorizontalBarChart, StatCard, chartPalette } from '../components/charts';
+import { BarChart, ChartHeader, StatCard, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 
@@ -180,18 +180,36 @@ export function ChargesPage() {
             <CardContent>
               <ChartHeader
                 title={tr('Heures de base par enseignant')}
-                subtitle={tr('Le trait sombre marque la charge de référence. Rouge : surcharge ; orange : moins de la moitié de la référence.')}
+                subtitle={tr('Pointillés : charge de référence du grade de l’enseignant (RG-18). Survolez une barre pour le détail.')}
               />
-              <HorizontalBarChart
+              <BarChart
+                height={240}
                 data={shown.map((c) => ({
-                  label: multiDept ? `${c.nom} (${shortDept(c.departement)})` : c.nom,
+                  label: c.nom.replace(/^(Dr\.|Pr\.|M\.|Mme)\s+/, '').split(' ').slice(-1)[0],
                   value: c.heuresBase,
                   marker: c.chargeReference,
-                  color: c.surcharge ? chartPalette.red : c.sousCharge ? chartPalette.amber : chartPalette.navy,
-                  hint: `${c.nom} : ${c.heuresBase} h ${tr('de base')} / ${c.chargeReference} h ${tr('de référence')}`,
+                  // Rouge : au-dessus de la référence ; vert : jusqu'à la référence ; orange : moins de la moitié.
+                  color: c.heuresBase > c.chargeReference ? chartPalette.red : c.sousCharge ? chartPalette.amber : chartPalette.green,
+                  hint: `${c.nom}${c.grade ? ` (${c.grade})` : ''} : ${c.heuresBase} h ${tr('de base')} / ${c.chargeReference} h ${tr('de référence')}${c.heuresBase > c.chargeReference ? ` → +${c.heuresComplementaires} h ${tr('complémentaires')}` : ''}`,
                 }))}
                 unit=" h"
               />
+              <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
+                {[
+                  { color: chartPalette.green, label: tr('Jusqu’à la référence') },
+                  { color: chartPalette.red, label: tr('Au-delà (heures complémentaires)') },
+                  { color: chartPalette.amber, label: tr('Moins de la moitié (sous-charge)') },
+                ].map((l) => (
+                  <Stack key={l.label} direction="row" spacing={0.75} alignItems="center">
+                    <Box sx={{ width: 12, height: 12, borderRadius: '2px', bgcolor: l.color }} />
+                    <Typography sx={{ fontSize: '0.8rem' }} color="text.secondary">{l.label}</Typography>
+                  </Stack>
+                ))}
+                <Stack direction="row" spacing={0.75} alignItems="center">
+                  <Box sx={{ width: 16, borderTop: '2px dashed', borderColor: 'text.primary' }} />
+                  <Typography sx={{ fontSize: '0.8rem' }} color="text.secondary">{tr('Charge de référence')}</Typography>
+                </Stack>
+              </Stack>
             </CardContent>
           </Card>
 

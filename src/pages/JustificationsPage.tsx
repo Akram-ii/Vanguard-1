@@ -76,7 +76,7 @@ function formatDecisionDate(value: string | undefined, locale: string): string {
 }
 
 async function loadLogoDataUrl(): Promise<string> {
-  const response = await fetch('/logo.png');
+  const response = await fetch('/logo-ubma-pdf.png');
   if (!response.ok) throw new Error('Impossible de charger le logo institutionnel.');
   const blob = await response.blob();
   return new Promise((resolve, reject) => {
@@ -93,7 +93,7 @@ async function loadLogoDataUrl(): Promise<string> {
 function drawDecisionPdfHeader(pdf: jsPDF, logo: string, tr: (text: string) => string): void {
   const margin = 16;
   pdf.addImage(logo, 'PNG', margin, 12, 25, 25);
-  pdf.setTextColor(11, 49, 88);
+  pdf.setTextColor(14, 59, 36);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(14);
   pdf.text(pdfText(tr('Université Badji Mokhtar Annaba')), 46, 20);
@@ -103,7 +103,7 @@ function drawDecisionPdfHeader(pdf: jsPDF, logo: string, tr: (text: string) => s
   pdf.text('PUI | R2 Pédagogie | UBMA | UNISOL', 46, 27);
   pdf.setFontSize(8);
   pdf.text(pdfText(tr('DOCUMENT OFFICIEL')), 46, 33);
-  pdf.setDrawColor(11, 49, 88);
+  pdf.setDrawColor(14, 59, 36);
   pdf.setLineWidth(0.8);
   pdf.line(margin, 43, pdf.internal.pageSize.getWidth() - margin, 43);
 }
@@ -131,7 +131,7 @@ async function downloadExclusionDecisionPdf(
   pdf.setFontSize(8);
   pdf.text(pdfText(tr('Décision relative à une procédure d’exclusion')).toUpperCase(), margin, y);
   y += 9;
-  pdf.setTextColor(11, 49, 88);
+  pdf.setTextColor(14, 59, 36);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(18);
   pdf.text(pdfText(statusLabel), margin, y);
@@ -199,7 +199,7 @@ async function downloadExclusionDecisionPdf(
       pdf.setFillColor(247, 249, 252);
       pdf.setDrawColor(223, 230, 239);
       pdf.roundedRect(margin, y, contentWidth, boxHeight, 2, 2, 'FD');
-      pdf.setTextColor(11, 49, 88);
+      pdf.setTextColor(14, 59, 36);
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(9);
       pdf.text(pdfText(tr(label)), margin + 5, y + 6);
@@ -225,7 +225,7 @@ async function downloadExclusionDecisionPdf(
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7);
     pdf.text(pdfText(tr('Référence de vérification')).toUpperCase(), margin + 5, y + 8);
-    pdf.setTextColor(11, 49, 88);
+    pdf.setTextColor(14, 59, 36);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(14);
     pdf.text(pdfText(exclusion.verificationCode), margin + 5, y + 17);
@@ -854,7 +854,7 @@ export function JustificationsPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3" gutterBottom>
-                  PV d’assiduité — {report.groupLibelle} ({report.moduleIntitule})
+                  {tr('PV d’assiduité')} — {report.groupLibelle} ({report.moduleIntitule})
                 </Typography>
                 {report.rows.length > 0 && (
                   <Box sx={{ mb: 3, mt: 1 }}>
@@ -1023,6 +1023,7 @@ export function JustificationsPage() {
                               <Button
                                 size="small"
                                 variant="outlined"
+                                color="error"
                                 onClick={() => {
                                   setDecideTarget(c);
                                   setExclDecision('rejetee');

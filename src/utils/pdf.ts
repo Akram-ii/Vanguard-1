@@ -12,7 +12,7 @@ export function pdfText(value: string): string {
 
 export async function loadLogoDataUrl(): Promise<string | null> {
   try {
-    const response = await fetch('/logo.png');
+    const response = await fetch('/logo-ubma-pdf.png');
     if (!response.ok) return null;
     const blob = await response.blob();
     return await new Promise((resolve) => {
@@ -43,14 +43,14 @@ export async function createOfficialPdf(options: PdfDocOptions): Promise<{ pdf: 
   const textX = logo ? margin + 22 : margin;
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(12);
-  pdf.setTextColor(11, 49, 88);
+  pdf.setTextColor(14, 59, 36);
   pdf.text(pdfText('Université Badji Mokhtar Annaba'), textX, 16);
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8.5);
   pdf.setTextColor(82, 100, 122);
   pdf.text(pdfText('PUI | R2 Pédagogie'), textX, 21);
   pdf.text(pdfText(`${options.code} | Édité le ${new Date().toLocaleString('fr-FR')}`), width - margin, 16, { align: 'right' });
-  pdf.setDrawColor(197, 34, 31);
+  pdf.setDrawColor(227, 61, 41);
   pdf.setLineWidth(0.6);
   pdf.line(margin, 31, width - margin, 31);
   pdf.setTextColor(17, 24, 39);
@@ -87,7 +87,7 @@ export function drawTable(
     }
     let cx = x;
     if (isHeader) {
-      pdf.setFillColor(238, 241, 246);
+      pdf.setFillColor(236, 242, 238);
       pdf.rect(x, y, widths.reduce((a, b) => a + b, 0), height, 'F');
     }
     pdf.setDrawColor(213, 220, 230);
@@ -130,7 +130,7 @@ export function drawWeekGrid(
   const colW = (width - firstCol) / Math.max(1, slots.length);
   let y = params.y;
   // En-tête : créneaux
-  pdf.setFillColor(238, 241, 246);
+  pdf.setFillColor(236, 242, 238);
   pdf.rect(x, y, width, 8, 'F');
   pdf.setDrawColor(213, 220, 230);
   pdf.setLineWidth(0.2);
@@ -156,7 +156,7 @@ export function drawWeekGrid(
     wrapped.forEach((lines, i) => {
       const cx = x + firstCol + i * colW;
       if (lines.length) {
-        pdf.setFillColor(240, 249, 255);
+        pdf.setFillColor(237, 248, 240);
         pdf.rect(cx, y, colW, rowH, 'F');
       }
       pdf.rect(cx, y, colW, rowH);
