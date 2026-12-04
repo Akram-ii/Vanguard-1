@@ -23,6 +23,7 @@ import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
 import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
+import { formatLongDate } from '../utils/date';
 import { useI18n } from '../i18n';
 
 export function StudentAbsencesPage() {

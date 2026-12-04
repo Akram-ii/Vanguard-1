@@ -465,7 +465,7 @@ export function TimetableCalendar({
                           key={session.id}
                           role="button"
                           tabIndex={0}
-                          aria-label={buildSessionAriaLabel(session)}
+                          aria-label={buildSessionAriaLabel(session, tr)}
                           title={`${session.moduleIntitule} · ${session.creneau.debut}–${session.creneau.fin}`}
                           draggable={draggable}
                           onDragStart={(event) => draggable && handleDragStart(event, session)}

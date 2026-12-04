@@ -29,6 +29,7 @@ import GavelIcon from '@mui/icons-material/Gavel';
 import PrintIcon from '@mui/icons-material/Print';
 import SendIcon from '@mui/icons-material/Send';
 import TuneIcon from '@mui/icons-material/Tune';
+import html2pdf from 'html2pdf.js';
 import type {
   ExclusionCandidate,
   ExclusionCase,
@@ -51,6 +52,141 @@ import { useI18n } from '../i18n';
 interface Catalog {
   modules: Module[];
   groups: Group[];
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character] || character);
+}
+
+function formatDecisionDate(value: string | undefined, locale: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short' }).format(date);
+}
+
+async function downloadExclusionDecisionPdf(
+  exclusion: ExclusionCase,
+  tr: (text: string) => string,
+  locale: string,
+): Promise<void> {
+  const confirmed = exclusion.statut === 'confirmee';
+  const statusLabel = tr(confirmed ? 'Exclusion confirmée' : 'Proposition rejetée');
+  const detail = (label: string, value: string) =>
+    `<div style="flex:1 1 40%;min-width:245px;padding:12px 14px;border:1px solid #dfe6ef;border-radius:8px;">
+      <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#66758a;margin-bottom:5px;">${escapeHtml(tr(label))}</div>
+      <div style="font-size:13px;font-weight:600;color:#17283f;line-height:1.45;">${escapeHtml(value || '—')}</div>
+    </div>`;
+  const container = document.createElement('div');
+  container.id = `exclusion-decision-pdf-${exclusion.id}`;
+  container.style.cssText =
+    'position:fixed;left:0;top:0;opacity:0;pointer-events:none;width:760px;padding:38px;background:#fff;color:#17283f;font-family:Arial,Helvetica,sans-serif;';
+  container.innerHTML = `
+    <header style="display:flex;align-items:center;gap:18px;padding-bottom:22px;border-bottom:3px solid #0b3158;">
+      <img src="/logo.png" alt="" style="width:76px;height:76px;object-fit:contain;" />
+      <div>
+        <div style="font-size:17px;font-weight:700;color:#0b3158;">${escapeHtml(tr('Université Badji Mokhtar Annaba'))}</div>
+        <div style="font-size:12px;color:#52647a;margin-top:5px;">${escapeHtml(tr('PUI · R2 Pédagogie'))} · UBMA · UNISOL</div>
+        <div style="font-size:10px;letter-spacing:.12em;color:#718198;margin-top:4px;">${escapeHtml(tr('DOCUMENT OFFICIEL'))}</div>
+      </div>
+    </header>
+    <main style="padding-top:26px;">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#52647a;">${escapeHtml(tr('Décision relative à une procédure d’exclusion'))}</div>
+      <h1 style="font-size:25px;line-height:1.25;color:#0b3158;margin:8px 0 18px;">${escapeHtml(statusLabel)}</h1>
+      <div style="padding:17px 19px;background:${confirmed ? '#fff2f0' : '#f1f5f9'};border-left:4px solid ${confirmed ? '#bd352b' : '#64748b'};border-radius:5px;margin-bottom:20px;">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#66758a;margin-bottom:6px;">${escapeHtml(tr('Étudiant concerné'))}</div>
+        <div style="font-size:21px;font-weight:700;color:#17283f;">${escapeHtml(exclusion.etudiantNom)}</div>
+        <div style="font-size:12px;color:#52647a;margin-top:5px;">${escapeHtml(tr('Identifiant étudiant'))} : ${escapeHtml(exclusion.etudiantId)}</div>
+      </div>
+      <section style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px;">
+        ${detail('Module', exclusion.moduleIntitule)}
+        ${detail('Département', exclusion.departement)}
+        ${detail('Faculté', exclusion.faculte)}
+        ${detail('Taux d’absences injustifiées', `${Math.round(exclusion.tauxInjustifie * 100)} % · ${tr('seuil')} ${Math.round(exclusion.seuil * 100)} %`)}
+      </section>
+      <section style="margin-bottom:20px;">
+        <h2 style="font-size:14px;color:#0b3158;margin:0 0 8px;">${escapeHtml(tr('Avis du chef de département'))}</h2>
+        <div style="padding:13px 15px;background:#f6f8fb;border-radius:7px;font-size:12px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(exclusion.avisN1 || '—')}</div>
+      </section>
+      <section style="margin-bottom:20px;">
+        <h2 style="font-size:14px;color:#0b3158;margin:0 0 8px;">${escapeHtml(tr('Motif de la décision'))}</h2>
+        <div style="padding:13px 15px;background:#f6f8fb;border-radius:7px;font-size:12px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(exclusion.motifN2 || '—')}</div>
+      </section>
+      <section style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px;">
+        ${detail('Décision prise par', exclusion.decidedBy || '—')}
+        ${detail('Date de décision', formatDecisionDate(exclusion.decidedAt, locale))}
+      </section>
+      ${exclusion.verificationCode ? `
+        <section style="display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 16px;border:1px solid #dfe6ef;border-radius:8px;">
+          <div>
+            <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#66758a;">${escapeHtml(tr('Référence de vérification'))}</div>
+            <div style="font-size:17px;font-weight:700;letter-spacing:.04em;color:#0b3158;margin-top:6px;">${escapeHtml(exclusion.verificationCode)}</div>
+            <div style="font-size:10px;color:#66758a;margin-top:5px;">${escapeHtml(tr('Vérifier l’authenticité de cette décision avec le code ou le QR.'))}</div>
+          </div>
+          ${exclusion.verificationQrDataUrl ? `<img src="${escapeHtml(exclusion.verificationQrDataUrl)}" alt="${escapeHtml(tr('QR de vérification'))}" style="width:92px;height:92px;" />` : ''}
+        </section>` : ''}
+    </main>
+    <footer style="margin-top:24px;padding-top:12px;border-top:1px solid #dfe6ef;font-size:9px;color:#718198;text-align:center;">
+      ${escapeHtml(tr('Document généré depuis la plateforme PUI · R2 Pédagogie'))} · ${escapeHtml(formatDecisionDate(new Date().toISOString(), locale))}
+    </footer>
+  `;
+  document.body.appendChild(container);
+
+  try {
+    const images = Array.from(container.querySelectorAll('img'));
+    await Promise.all(images.map((image) => {
+      if (image.complete) {
+        if (image.naturalWidth > 0) return Promise.resolve();
+        return Promise.reject(new Error(tr('Impossible de charger le logo ou le QR de vérification.')));
+      }
+      return new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error(tr('Impossible de charger le logo ou le QR de vérification.')));
+      });
+    }));
+
+    const filenameName = exclusion.etudiantNom
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase();
+    await html2pdf()
+      .set({
+        margin: 12,
+        filename: `decision-exclusion-${filenameName || 'etudiant'}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          windowWidth: 900,
+          windowHeight: 1200,
+          scrollX: 0,
+          scrollY: 0,
+          onclone: (clonedDocument: Document) => {
+            const clonedContainer = clonedDocument.getElementById(container.id);
+            if (!clonedContainer) {
+              throw new Error(tr('Impossible de préparer le contenu du PDF.'));
+            }
+            clonedContainer.style.opacity = '1';
+          },
+        },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      })
+      .from(container)
+      .save();
+  } finally {
+    container.remove();
+  }
 }
 
 export function JustificationsPage() {
@@ -86,6 +222,7 @@ export function JustificationsPage() {
   const [decideTarget, setDecideTarget] = useState<ExclusionCase | null>(null);
   const [exclDecision, setExclDecision] = useState<'confirmee' | 'rejetee'>('confirmee');
   const [motifN2, setMotifN2] = useState('');
+  const [pdfGeneratingId, setPdfGeneratingId] = useState<string | null>(null);
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -269,6 +406,18 @@ export function JustificationsPage() {
       setError(err instanceof Error ? err.message : tr('Décision impossible.'));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDownloadExclusionDecisionPdf(exclusion: ExclusionCase) {
+    setPdfGeneratingId(exclusion.id);
+    setError(null);
+    try {
+      await downloadExclusionDecisionPdf(exclusion, tr, locale);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr('Génération du PDF impossible.'));
+    } finally {
+      setPdfGeneratingId(null);
     }
   }
 
@@ -812,14 +961,15 @@ export function JustificationsPage() {
                               </Button>
                             </>
                           )}
-                          {c.statut === 'confirmee' && (
+                          {c.statut !== 'proposee' && (
                             <Button
                               size="small"
                               variant="outlined"
-                              startIcon={<PrintIcon />}
-                              onClick={() => window.print()}
+                              startIcon={<DownloadIcon />}
+                              disabled={pdfGeneratingId === c.id}
+                              onClick={() => void handleDownloadExclusionDecisionPdf(c)}
                             >
-                              {tr('Décision PDF')}
+                              {tr(pdfGeneratingId === c.id ? 'Génération du PDF…' : 'Décision PDF')}
                             </Button>
                           )}
                           {c.statut === 'confirmee' && !c.progresTransmittedAt && (role === 'N1' || role === 'N2') && (
