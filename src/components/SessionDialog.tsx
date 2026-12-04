@@ -13,7 +13,7 @@ import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import type { Group, Module, Room, Session, SessionType, UserProfile } from '../../shared/types';
+import type { GrilleHoraire, Group, Module, Room, Session, SessionType, UserProfile } from '../../shared/types';
 import {
   addDaysIsoShared,
   buildSectionsCatalog,
@@ -35,6 +35,11 @@ interface Catalog {
   groups: (Group & { id: string })[];
   teachers: (UserProfile & { id: string })[];
   rooms: (Room & { id: string })[];
+}
+
+interface TimetableContext {
+  grilles: { normale: GrilleHoraire | null; ramadan: GrilleHoraire | null };
+  sallesAttribuees: string[] | null;
 }
 
 interface Conflict {
@@ -94,6 +99,21 @@ export function SessionDialog({
 
   const [debut, setDebut] = useState('08:30');
   const [fin, setFin] = useState('10:00');
+  const [context, setContext] = useState<TimetableContext | null>(null);
+
+  // RG-02 : créneaux de la grille du département ; salles attribuées par le doyen.
+  useEffect(() => {
+    if (!open) return;
+    apiFetch<TimetableContext>('/settings/timetable-context')
+      .then(setContext)
+      .catch(() => setContext(null));
+  }, [open]);
+  const gridSlots = context?.grilles.normale?.creneaux || [];
+  const availableRooms = useMemo(() => {
+    const rooms = catalog?.rooms || [];
+    const allowed = context?.sallesAttribuees;
+    return allowed ? rooms.filter((room) => allowed.includes(room.code)) : rooms;
+  }, [catalog?.rooms, context?.sallesAttribuees]);
 
   const sections = useMemo(
     () => buildSectionsCatalog(catalog?.groups || []),
@@ -467,7 +487,7 @@ export function SessionDialog({
               onChange={(event) => setSalleCode(event.target.value)}
               required
             >
-              {(catalog?.rooms || []).map((room) => (
+              {availableRooms.map((room) => (
                 <MenuItem key={room.code} value={room.code}>
                   {room.code} — {room.batiment}
                   {room.statut === 'maintenance' ? ' (maintenance)' : ''}
@@ -524,6 +544,26 @@ export function SessionDialog({
               />
             )}
 
+            {gridSlots.length > 0 && (
+              <TextField
+                select
+                label={tr('Créneau de la grille')}
+                value={gridSlots.find((s) => s.debut === debut && s.fin === fin) ? `${debut}-${fin}` : ''}
+                onChange={(event) => {
+                  const [d, f] = event.target.value.split('-');
+                  setDebut(d);
+                  setFin(f);
+                }}
+                helperText={tr('Pendant le Ramadan, la séance passe automatiquement sur le créneau de même rang.')}
+                sx={{ gridColumn: '1 / -1' }}
+              >
+                {gridSlots.map((slot, index) => (
+                  <MenuItem key={slot.debut} value={`${slot.debut}-${slot.fin}`}>
+                    {tr('Créneau')} {index + 1} · {slot.debut}–{slot.fin}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             <TextField
               label={tr('Début')}
               type="time"
@@ -543,7 +583,7 @@ export function SessionDialog({
           </Box>
 
           <Typography variant="caption" color="text.secondary">
-            {tr('Contrôles automatiques : jours d’étude (dimanche–jeudi), disponibilité salle R13, et conflits enseignant / salle / section / groupe.')}
+            {tr('Contrôles automatiques : jours d’étude (dimanche–jeudi), jours fériés et vacances, grille horaire, salles attribuées, disponibilité R13, et conflits enseignant / salle / section / groupe / étudiants endettés.')}
           </Typography>
 
           <DialogActions sx={{ px: 0, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>

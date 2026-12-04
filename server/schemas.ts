@@ -56,9 +56,16 @@ export const qrValidationSchema = z.object({
   decision: z.enum(['validee', 'refusee']),
 });
 
-export const moduleThresholdSchema = z.object({
-  seuilAbsence: z.number().min(0.05).max(0.8),
-});
+export const moduleThresholdSchema = z
+  .object({
+    /** Ancien seuil en ratio (compatibilité). */
+    seuilAbsence: z.number().min(0.05).max(0.8).optional(),
+    /** RG-12 : seuil en nombre d'absences injustifiées. */
+    seuilAbsences: z.number().int().min(1).max(50).optional(),
+  })
+  .refine((v) => v.seuilAbsence !== undefined || v.seuilAbsences !== undefined, {
+    message: 'Seuil obligatoire.',
+  });
 
 export const rattrapageProposalSchema = z.object({
   jour: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format YYYY-MM-DD.'),
@@ -135,4 +142,119 @@ export const memoireTransitionSchema = z.object({
 
 export const orcidImportSchema = z.object({
   orcid: z.string().regex(/^(\d{4}-){3}\d{3}[\dX]$/, 'Identifiant ORCID invalide (format 0000-0000-0000-0000).'),
+});
+
+// ===== Extensions : paramètres, calendrier, EMD, absences enseignants, dettes, vœux département =====
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format YYYY-MM-DD.');
+const hm = z.string().regex(/^\d{2}:\d{2}$/, 'Heure attendue au format HH:MM.');
+const slotSchema = z.object({ debut: hm, fin: hm });
+
+export const grilleSchema = z.object({
+  type: z.enum(['normale', 'ramadan']),
+  creneaux: z.array(slotSchema).min(1).max(12),
+  pause: slotSchema.nullable().default(null),
+});
+
+export const ponderationsSchema = z.object({
+  CM: z.number().positive().max(5),
+  TD: z.number().positive().max(5),
+  TP: z.number().positive().max(5),
+});
+
+export const chargesSchema = z.object({
+  charges: z.array(z.object({ grade: z.string().min(1).max(60), volumeHebdo: z.number().min(0).max(40) })).max(20),
+});
+
+export const moduleAttendanceSchema = z
+  .object({
+    absencesComptees: z.boolean().optional(),
+    compterAbsencesCm: z.boolean().optional(),
+    seuilAbsences: z.number().int().min(1).max(50).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: 'Aucun paramètre fourni.' });
+
+export const salleAttributionSchema = z.object({
+  departement: z.string().min(1),
+  salles: z.array(z.string().min(1)).max(200),
+});
+
+export const calendrierPeriodeSchema = z.object({
+  annee: z.string().regex(/^\d{4}-\d{4}$/, 'Année universitaire attendue au format 2026-2027.'),
+  type: z.enum(['semestre', 'ferie', 'vacances', 'ramadan', 'examens']),
+  libelle: z.string().min(1).max(120),
+  dateDebut: isoDate,
+  dateFin: isoDate,
+  semestre: z.string().max(20).nullable().optional(),
+});
+
+export const moveSessionSchema = z.object({
+  jour: isoDate,
+  creneau: slotSchema,
+  salleCode: z.string().min(1).optional(),
+  motif: z.string().max(500).optional(),
+});
+
+export const emdInputSchema = z.object({
+  moduleId: z.string().min(1),
+  sectionKey: z.string().min(1),
+  jour: isoDate,
+  creneau: slotSchema,
+  salles: z.array(z.string().min(1)).min(1).max(10),
+  surveillants: z.array(z.string().min(1)).max(30).default([]),
+  semestre: z.string().min(1),
+  autoSurveillants: z.boolean().optional().default(false),
+});
+
+export const emdCancelSchema = z.object({ motif: z.string().max(500).default('') });
+
+export const teacherAbsenceDeclareSchema = z.object({
+  dateDebut: isoDate,
+  dateFin: isoDate,
+  seanceId: z.string().min(1).optional(),
+  motif: z.string().min(3, 'Motif obligatoire.').max(1000),
+});
+
+export const teacherAbsenceRespondSchema = z.object({
+  reponse: z.enum(['present', 'regulariser']),
+  motif: z.string().max(1000).default(''),
+});
+
+export const teacherAbsenceDecisionSchema = z.object({
+  decision: z.enum(['justifiee', 'injustifiee']),
+  motif: z.string().max(1000).default(''),
+  action: z.enum(['aucune', 'remplacement', 'rattrapage']).default('aucune'),
+  remplacantId: z.string().min(1).optional(),
+});
+
+export const detteCreateSchema = z.object({
+  etudiantId: z.string().min(1),
+  moduleId: z.string().min(1),
+});
+
+export const detteChoiceSchema = z.object({ groupeId: z.string().min(1) });
+
+export const deptCampaignSchema = z.object({
+  titre: z.string().min(3).max(120),
+  semestre: z.string().min(1),
+  dateLimite: isoDate.nullable().optional(),
+});
+
+export const ficheVoeuxSchema = z.object({
+  choix: z
+    .array(
+      z.object({
+        moduleId: z.string().min(1),
+        typeCours: z.enum(['CM', 'TD', 'TP']),
+        rang: z.number().int().min(1).max(20),
+        creneaux: z.array(slotSchema).max(10).default([]),
+        contraintes: z.string().max(500).default(''),
+      }),
+    )
+    .max(20),
+});
+
+export const affectationAssignSchema = z.object({
+  enseignantId: z.string().min(1).nullable().optional(),
+  vacataireNom: z.string().max(120).nullable().optional(),
 });

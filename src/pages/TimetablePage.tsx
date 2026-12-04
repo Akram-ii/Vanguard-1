@@ -227,6 +227,33 @@ export function TimetablePage() {
 
   const handleMoveSession = useCallback(
     async (session: Session, jour: string, creneau: TimeSlot) => {
+      if (session.statut !== 'brouillon') {
+        // Séance publiée : déplacement unitaire contrôlé, avec notification des concernés.
+        const motif = window.prompt(
+          tr('Déplacer cette séance publiée ? L’enseignant et les étudiants seront notifiés. Motif (facultatif) :'),
+          '',
+        );
+        if (motif === null) return;
+        try {
+          const result = await apiFetch<{ notified: number }>(`/sessions/${session.id}/move`, {
+            method: 'POST',
+            body: JSON.stringify({ jour, creneau: { debut: creneau.debut, fin: creneau.fin }, motif: motif || undefined }),
+          });
+          refetch();
+          setSnackbar({
+            message: `${tr('Séance déplacée')} : ${result.notified} ${tr('personne(s) notifiée(s).')}`,
+            severity: 'success',
+          });
+        } catch (err) {
+          const details = err instanceof ApiError ? (err.details as { conflicts?: { message: string }[] } | undefined) : undefined;
+          const first = details?.conflicts?.[0]?.message;
+          setSnackbar({
+            message: first || (err instanceof Error ? err.message : tr('Impossible de déplacer la séance.')),
+            severity: 'error',
+          });
+        }
+        return;
+      }
       try {
         const payload = {
           moduleId: session.moduleId,
@@ -261,7 +288,7 @@ export function TimetablePage() {
         setSnackbar({ message, severity: 'error' });
       }
     },
-    [refetch],
+    [refetch, tr],
   );
 
   const handleConfirmDeleteDraft = useCallback(

@@ -29,7 +29,7 @@ import GavelIcon from '@mui/icons-material/Gavel';
 import PrintIcon from '@mui/icons-material/Print';
 import SendIcon from '@mui/icons-material/Send';
 import TuneIcon from '@mui/icons-material/Tune';
-import html2pdf from 'html2pdf.js';
+import { jsPDF } from 'jspdf';
 import type {
   ExclusionCandidate,
   ExclusionCase,
@@ -54,14 +54,17 @@ interface Catalog {
   groups: Group[];
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character] || character);
+function pdfText(value: string): string {
+  return value
+    .replace(/[’‘]/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/·/g, '|')
+    .replace(/\u00a0/g, ' ');
+}
+
+/** RG-12 : seuil exprimé en nombre d'absences (les anciens dossiers gardent un ratio). */
+function formatSeuil(seuil: number): string {
+  return seuil > 0 && seuil < 1 ? `${Math.round(seuil * 100)} %` : `${seuil} abs.`;
 }
 
 function formatDecisionDate(value: string | undefined, locale: string): string {
@@ -72,121 +75,190 @@ function formatDecisionDate(value: string | undefined, locale: string): string {
     : new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short' }).format(date);
 }
 
+async function loadLogoDataUrl(): Promise<string> {
+  const response = await fetch('/logo.png');
+  if (!response.ok) throw new Error('Impossible de charger le logo institutionnel.');
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Impossible de lire le logo institutionnel.'));
+    };
+    reader.onerror = () => reject(new Error('Impossible de lire le logo institutionnel.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function drawDecisionPdfHeader(pdf: jsPDF, logo: string, tr: (text: string) => string): void {
+  const margin = 16;
+  pdf.addImage(logo, 'PNG', margin, 12, 25, 25);
+  pdf.setTextColor(11, 49, 88);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(14);
+  pdf.text(pdfText(tr('Université Badji Mokhtar Annaba')), 46, 20);
+  pdf.setTextColor(82, 100, 122);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.text('PUI | R2 Pédagogie | UBMA | UNISOL', 46, 27);
+  pdf.setFontSize(8);
+  pdf.text(pdfText(tr('DOCUMENT OFFICIEL')), 46, 33);
+  pdf.setDrawColor(11, 49, 88);
+  pdf.setLineWidth(0.8);
+  pdf.line(margin, 43, pdf.internal.pageSize.getWidth() - margin, 43);
+}
+
 async function downloadExclusionDecisionPdf(
   exclusion: ExclusionCase,
   tr: (text: string) => string,
   locale: string,
 ): Promise<void> {
+  const logo = await loadLogoDataUrl();
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 16;
+  const contentWidth = pageWidth - margin * 2;
+  const contentBottom = pageHeight - 21;
   const confirmed = exclusion.statut === 'confirmee';
   const statusLabel = tr(confirmed ? 'Exclusion confirmée' : 'Proposition rejetée');
-  const detail = (label: string, value: string) =>
-    `<div style="flex:1 1 40%;min-width:245px;padding:12px 14px;border:1px solid #dfe6ef;border-radius:8px;">
-      <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#66758a;margin-bottom:5px;">${escapeHtml(tr(label))}</div>
-      <div style="font-size:13px;font-weight:600;color:#17283f;line-height:1.45;">${escapeHtml(value || '—')}</div>
-    </div>`;
-  const container = document.createElement('div');
-  container.id = `exclusion-decision-pdf-${exclusion.id}`;
-  container.style.cssText =
-    'position:fixed;left:0;top:0;opacity:0;pointer-events:none;width:760px;padding:38px;background:#fff;color:#17283f;font-family:Arial,Helvetica,sans-serif;';
-  container.innerHTML = `
-    <header style="display:flex;align-items:center;gap:18px;padding-bottom:22px;border-bottom:3px solid #0b3158;">
-      <img src="/logo.png" alt="" style="width:76px;height:76px;object-fit:contain;" />
-      <div>
-        <div style="font-size:17px;font-weight:700;color:#0b3158;">${escapeHtml(tr('Université Badji Mokhtar Annaba'))}</div>
-        <div style="font-size:12px;color:#52647a;margin-top:5px;">${escapeHtml(tr('PUI · R2 Pédagogie'))} · UBMA · UNISOL</div>
-        <div style="font-size:10px;letter-spacing:.12em;color:#718198;margin-top:4px;">${escapeHtml(tr('DOCUMENT OFFICIEL'))}</div>
-      </div>
-    </header>
-    <main style="padding-top:26px;">
-      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#52647a;">${escapeHtml(tr('Décision relative à une procédure d’exclusion'))}</div>
-      <h1 style="font-size:25px;line-height:1.25;color:#0b3158;margin:8px 0 18px;">${escapeHtml(statusLabel)}</h1>
-      <div style="padding:17px 19px;background:${confirmed ? '#fff2f0' : '#f1f5f9'};border-left:4px solid ${confirmed ? '#bd352b' : '#64748b'};border-radius:5px;margin-bottom:20px;">
-        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#66758a;margin-bottom:6px;">${escapeHtml(tr('Étudiant concerné'))}</div>
-        <div style="font-size:21px;font-weight:700;color:#17283f;">${escapeHtml(exclusion.etudiantNom)}</div>
-        <div style="font-size:12px;color:#52647a;margin-top:5px;">${escapeHtml(tr('Identifiant étudiant'))} : ${escapeHtml(exclusion.etudiantId)}</div>
-      </div>
-      <section style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px;">
-        ${detail('Module', exclusion.moduleIntitule)}
-        ${detail('Département', exclusion.departement)}
-        ${detail('Faculté', exclusion.faculte)}
-        ${detail('Taux d’absences injustifiées', `${Math.round(exclusion.tauxInjustifie * 100)} % · ${tr('seuil')} ${Math.round(exclusion.seuil * 100)} %`)}
-      </section>
-      <section style="margin-bottom:20px;">
-        <h2 style="font-size:14px;color:#0b3158;margin:0 0 8px;">${escapeHtml(tr('Avis du chef de département'))}</h2>
-        <div style="padding:13px 15px;background:#f6f8fb;border-radius:7px;font-size:12px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(exclusion.avisN1 || '—')}</div>
-      </section>
-      <section style="margin-bottom:20px;">
-        <h2 style="font-size:14px;color:#0b3158;margin:0 0 8px;">${escapeHtml(tr('Motif de la décision'))}</h2>
-        <div style="padding:13px 15px;background:#f6f8fb;border-radius:7px;font-size:12px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(exclusion.motifN2 || '—')}</div>
-      </section>
-      <section style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px;">
-        ${detail('Décision prise par', exclusion.decidedBy || '—')}
-        ${detail('Date de décision', formatDecisionDate(exclusion.decidedAt, locale))}
-      </section>
-      ${exclusion.verificationCode ? `
-        <section style="display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 16px;border:1px solid #dfe6ef;border-radius:8px;">
-          <div>
-            <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#66758a;">${escapeHtml(tr('Référence de vérification'))}</div>
-            <div style="font-size:17px;font-weight:700;letter-spacing:.04em;color:#0b3158;margin-top:6px;">${escapeHtml(exclusion.verificationCode)}</div>
-            <div style="font-size:10px;color:#66758a;margin-top:5px;">${escapeHtml(tr('Vérifier l’authenticité de cette décision avec le code ou le QR.'))}</div>
-          </div>
-          ${exclusion.verificationQrDataUrl ? `<img src="${escapeHtml(exclusion.verificationQrDataUrl)}" alt="${escapeHtml(tr('QR de vérification'))}" style="width:92px;height:92px;" />` : ''}
-        </section>` : ''}
-    </main>
-    <footer style="margin-top:24px;padding-top:12px;border-top:1px solid #dfe6ef;font-size:9px;color:#718198;text-align:center;">
-      ${escapeHtml(tr('Document généré depuis la plateforme PUI · R2 Pédagogie'))} · ${escapeHtml(formatDecisionDate(new Date().toISOString(), locale))}
-    </footer>
-  `;
-  document.body.appendChild(container);
+  const sectionWidth = (contentWidth - 6) / 2;
+  let y = 49;
 
-  try {
-    const images = Array.from(container.querySelectorAll('img'));
-    await Promise.all(images.map((image) => {
-      if (image.complete) {
-        if (image.naturalWidth > 0) return Promise.resolve();
-        return Promise.reject(new Error(tr('Impossible de charger le logo ou le QR de vérification.')));
-      }
-      return new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error(tr('Impossible de charger le logo ou le QR de vérification.')));
-      });
-    }));
+  drawDecisionPdfHeader(pdf, logo, tr);
+  pdf.setTextColor(82, 100, 122);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8);
+  pdf.text(pdfText(tr('Décision relative à une procédure d’exclusion')).toUpperCase(), margin, y);
+  y += 9;
+  pdf.setTextColor(11, 49, 88);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(18);
+  pdf.text(pdfText(statusLabel), margin, y);
+  y += 8;
 
-    const filenameName = exclusion.etudiantNom
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/gi, '-')
-      .replace(/^-|-$/g, '')
-      .toLowerCase();
-    await html2pdf()
-      .set({
-        margin: 12,
-        filename: `decision-exclusion-${filenameName || 'etudiant'}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: '#ffffff',
-          logging: false,
-          windowWidth: 900,
-          windowHeight: 1200,
-          scrollX: 0,
-          scrollY: 0,
-          onclone: (clonedDocument: Document) => {
-            const clonedContainer = clonedDocument.getElementById(container.id);
-            if (!clonedContainer) {
-              throw new Error(tr('Impossible de préparer le contenu du PDF.'));
-            }
-            clonedContainer.style.opacity = '1';
-          },
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-      })
-      .from(container)
-      .save();
-  } finally {
-    container.remove();
+  pdf.setFillColor(confirmed ? 255 : 241, confirmed ? 242 : 245, confirmed ? 240 : 249);
+  pdf.setDrawColor(confirmed ? 189 : 100, confirmed ? 53 : 116, confirmed ? 43 : 139);
+  pdf.roundedRect(margin, y, contentWidth, 29, 2, 2, 'FD');
+  pdf.setTextColor(82, 100, 122);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8);
+  pdf.text(pdfText(tr('Étudiant concerné')).toUpperCase(), margin + 6, y + 8);
+  pdf.setTextColor(23, 40, 63);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(16);
+  pdf.text(pdfText(exclusion.etudiantNom), margin + 6, y + 16);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.text(`${pdfText(tr('Identifiant étudiant'))} : ${pdfText(exclusion.etudiantId)}`, margin + 6, y + 23);
+  y += 36;
+
+  const detailCards = [
+    ['Module', exclusion.moduleIntitule],
+    ['Département', exclusion.departement],
+    ['Faculté', exclusion.faculte],
+    ['Taux d’absences injustifiées', `${Math.round(exclusion.tauxInjustifie * 100)} % | ${tr('seuil')} ${formatSeuil(exclusion.seuil)}`],
+    ['Décision prise par', exclusion.decidedBy || '—'],
+    ['Date de décision', formatDecisionDate(exclusion.decidedAt, locale)],
+  ] as const;
+
+  detailCards.forEach(([label, value], index) => {
+    const row = Math.floor(index / 2);
+    const column = index % 2;
+    const x = margin + column * (sectionWidth + 6);
+    const cardY = y + row * 24;
+    pdf.setFillColor(247, 249, 252);
+    pdf.setDrawColor(223, 230, 239);
+    pdf.roundedRect(x, cardY, sectionWidth, 20, 2, 2, 'FD');
+    pdf.setTextColor(102, 117, 138);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7);
+    pdf.text(pdfText(tr(label)).toUpperCase(), x + 4, cardY + 6);
+    pdf.setTextColor(23, 40, 63);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    const lines = pdf.splitTextToSize(pdfText(value || '—'), sectionWidth - 8).slice(0, 2);
+    pdf.text(lines, x + 4, cardY + 13);
+  });
+  y += 76;
+
+  const drawContinuationHeader = () => {
+    pdf.addPage();
+    drawDecisionPdfHeader(pdf, logo, tr);
+    y = 49;
+  };
+  const drawParagraphSection = (label: string, value: string | undefined) => {
+    const lines = pdf.splitTextToSize(pdfText(value || '—'), contentWidth - 10);
+    let offset = 0;
+    while (offset < lines.length) {
+      if (y + 22 > contentBottom) drawContinuationHeader();
+      const lineHeight = 4.5;
+      const maxLines = Math.max(1, Math.floor((contentBottom - y - 16) / lineHeight));
+      const content = lines.slice(offset, offset + maxLines);
+      const boxHeight = 14 + content.length * lineHeight;
+      pdf.setFillColor(247, 249, 252);
+      pdf.setDrawColor(223, 230, 239);
+      pdf.roundedRect(margin, y, contentWidth, boxHeight, 2, 2, 'FD');
+      pdf.setTextColor(11, 49, 88);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
+      pdf.text(pdfText(tr(label)), margin + 5, y + 6);
+      pdf.setTextColor(23, 40, 63);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.text(content, margin + 5, y + 12);
+      y += boxHeight + 5;
+      offset += content.length;
+      if (offset < lines.length) drawContinuationHeader();
+    }
+  };
+
+  drawParagraphSection('Avis du chef de département', exclusion.avisN1);
+  drawParagraphSection('Motif de la décision', exclusion.motifN2);
+
+  if (exclusion.verificationCode) {
+    if (y + 38 > contentBottom) drawContinuationHeader();
+    pdf.setFillColor(255, 255, 255);
+    pdf.setDrawColor(223, 230, 239);
+    pdf.roundedRect(margin, y, contentWidth, 35, 2, 2, 'FD');
+    pdf.setTextColor(102, 117, 138);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7);
+    pdf.text(pdfText(tr('Référence de vérification')).toUpperCase(), margin + 5, y + 8);
+    pdf.setTextColor(11, 49, 88);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(14);
+    pdf.text(pdfText(exclusion.verificationCode), margin + 5, y + 17);
+    pdf.setTextColor(82, 100, 122);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7);
+    pdf.text(pdfText(tr('Vérifier l’authenticité de cette décision avec le code ou le QR.')), margin + 5, y + 25);
+    if (exclusion.verificationQrDataUrl) {
+      pdf.addImage(exclusion.verificationQrDataUrl, 'PNG', pageWidth - margin - 30, y + 2.5, 30, 30);
+    }
+    y += 40;
   }
+
+  const generatedAt = formatDecisionDate(new Date().toISOString(), locale);
+  const pageCount = pdf.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    pdf.setPage(page);
+    pdf.setDrawColor(223, 230, 239);
+    pdf.line(margin, pageHeight - 16, pageWidth - margin, pageHeight - 16);
+    pdf.setTextColor(113, 129, 152);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7);
+    pdf.text(`${pdfText(tr('Document généré depuis la plateforme PUI · R2 Pédagogie'))} | ${pdfText(generatedAt)}`, margin, pageHeight - 10);
+    pdf.text(`${page} / ${pageCount}`, pageWidth - margin, pageHeight - 10, { align: 'right' });
+  }
+
+  const filenameName = exclusion.etudiantNom
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase();
+  pdf.save(`decision-exclusion-${filenameName || 'etudiant'}.pdf`);
 }
 
 export function JustificationsPage() {
@@ -236,7 +308,7 @@ export function JustificationsPage() {
       setItems(justs);
       setCatalog(cat);
       const nextThresholds: Record<string, number> = {};
-      for (const m of cat.modules) nextThresholds[m.id] = Math.round(m.seuilAbsence * 100);
+      for (const m of cat.modules) nextThresholds[m.id] = m.seuilAbsences;
       setThresholds(nextThresholds);
       if (cat.groups.length) {
         setReportGroupId((cur) => cur || cat.groups[0].id);
@@ -335,9 +407,9 @@ export function JustificationsPage() {
   }
 
   async function saveThreshold(moduleId: string) {
-    const pct = thresholds[moduleId];
-    if (!pct || pct < 5 || pct > 80) {
-      setError(tr('Le seuil doit être compris entre 5 % et 80 %.'));
+    const count = thresholds[moduleId];
+    if (!count || count < 1 || count > 50) {
+      setError(tr('Le seuil doit être compris entre 1 et 50 absences.'));
       return;
     }
     setSavingThresholdId(moduleId);
@@ -345,9 +417,9 @@ export function JustificationsPage() {
     try {
       await apiFetch(`/modules/${moduleId}/threshold`, {
         method: 'PATCH',
-        body: JSON.stringify({ seuilAbsence: Number((pct / 100).toFixed(4)) }),
+        body: JSON.stringify({ seuilAbsences: count }),
       });
-      setSnackbar(`${tr('Seuil du module')} ${moduleId} ${tr('mis à jour')} (${pct} %).`);
+      setSnackbar(`${tr('Seuil du module')} ${moduleId} ${tr('mis à jour')} (${count} ${tr('absences')}).`);
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : tr('Modification du seuil impossible.'));
@@ -668,7 +740,7 @@ export function JustificationsPage() {
                       </Typography>
                     </Box>
                     <Chip
-                      label={`${tr('Actuel')} : ${Math.round(mod.seuilAbsence * 100)} %`}
+                      label={`${tr('Actuel')} : ${mod.seuilAbsences} ${tr('absences')}${mod.absencesComptees ? '' : ` (${tr('non comptée')})`}`}
                       color="primary"
                       size="small"
                       variant="outlined"
@@ -678,12 +750,12 @@ export function JustificationsPage() {
                     <TextField
                       size="small"
                       type="number"
-                      label={tr('Seuil d’absence (%)')}
-                      value={thresholds[mod.id] ?? Math.round(mod.seuilAbsence * 100)}
+                      label={tr('Seuil (absences injustifiées)')}
+                      value={thresholds[mod.id] ?? mod.seuilAbsences}
                       onChange={(e) =>
                         setThresholds((prev) => ({ ...prev, [mod.id]: Number(e.target.value) }))
                       }
-                      inputProps={{ min: 5, max: 80 }}
+                      inputProps={{ min: 1, max: 50 }}
                       disabled={!canDecide}
                       sx={{ width: 180 }}
                     />
@@ -787,19 +859,19 @@ export function JustificationsPage() {
                 {report.rows.length > 0 && (
                   <Box sx={{ mb: 3, mt: 1 }}>
                     <Typography variant="overline" color="text.secondary">
-                      {tr('Visualisation des taux injustifiés')}
+                      {tr('Absences injustifiées par étudiant')}
                     </Typography>
                     <Box sx={{ mt: 1 }}>
                       <HorizontalBarChart
                         data={report.rows.map((row) => ({
                           label: row.etudiantNom,
-                          value: Math.round(row.tauxInjustifie * 100),
-                          marker: Math.round(row.seuil * 100),
-                          color: row.alerte ? chartPalette.red : chartPalette.green,
-                          hint: `${row.etudiantNom} : ${Math.round(row.tauxInjustifie * 100)} % (seuil ${Math.round(row.seuil * 100)} %)`,
+                          value: row.injustifiees,
+                          marker: row.seuil,
+                          color: row.alerte ? chartPalette.red : row.injustifiees === row.seuil - 1 ? chartPalette.amber : chartPalette.green,
+                          hint: `${row.etudiantNom} : ${row.injustifiees} ${tr('absence(s) injustifiée(s)')} (${tr('seuil')} ${row.seuil})`,
                         }))}
-                        unit=" %"
-                        max={100}
+                        unit=""
+                        max={Math.max(6, ...report.rows.map((r) => r.seuil + 1))}
                       />
                     </Box>
                   </Box>
@@ -860,7 +932,7 @@ export function JustificationsPage() {
                         <Typography variant="h3">{c.etudiantNom}</Typography>
                         <Typography variant="body2" color="text.secondary">
                           {c.moduleIntitule} ({c.groupeLibelle}) · {c.absencesInjustifiees} / {c.seancesTenues} {tr('séances')} (
-                          {Math.round(c.tauxInjustifie * 100)} % ≥ {tr('seuil')} {Math.round(c.seuil * 100)} %)
+                          {c.absencesInjustifiees} ≥ {tr('seuil')} {formatSeuil(c.seuil)})
                         </Typography>
                       </Box>
                       {role === 'N1' && (
@@ -914,7 +986,7 @@ export function JustificationsPage() {
                             )}
                           </Stack>
                           <Typography color="text.secondary">
-                            {c.moduleIntitule} · {Math.round(c.tauxInjustifie * 100)} % ({tr('seuil')} {Math.round(c.seuil * 100)} %)
+                            {c.moduleIntitule} · {Math.round(c.tauxInjustifie * 100)} % ({tr('seuil')} {formatSeuil(c.seuil)})
                           </Typography>
                           <Typography variant="body2" sx={{ mt: 0.5 }}>
                             {tr('Avis N1')} ({c.proposeePar}) : {c.avisN1}
@@ -990,7 +1062,7 @@ export function JustificationsPage() {
                           {
                             label: tr('Seuil dépassé & alerte'),
                             status: 'done',
-                            detail: `${Math.round(c.tauxInjustifie * 100)} % ≥ ${Math.round(c.seuil * 100)} %`,
+                            detail: `${Math.round(c.tauxInjustifie * 100)} % | ${tr('seuil')} ${formatSeuil(c.seuil)}`,
                           },
                           {
                             label: tr('Instruction & proposition N1'),

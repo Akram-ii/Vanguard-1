@@ -9,11 +9,12 @@
     "dev:web": "vite",
     "seed": "tsx server/seed.ts",
     "seed:reset": "tsx server/seed.ts --reset",
+    "seed:check": "tsx server/seed.ts --dry-run",
     "storage:migrate": "tsx scripts/migrate-uploads-to-storage.ts",
     "build": "vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts"
+    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts tests/scheduling.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -26,6 +27,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "html2pdf.js": "^0.14.0",
+    "jspdf": "^4.2.1",
     "multer": "^1.4.5-lts.1",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",

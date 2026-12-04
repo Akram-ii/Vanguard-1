@@ -130,9 +130,11 @@ export async function listVoeuCampaigns(user: AuthUser): Promise<VoeuCampaign[]>
   }
 
   // N1 (département) · N2 (faculté) · N3 (université) : campagnes dans le périmètre
+  // Les campagnes de département (module_id null) sont gérées par voeuxDept.ts.
   const query = supabase
     .from('campagnes_voeux')
-    .select('*, modules ( id, intitule, departement, faculte, niveau, volume_cm, volume_td, volume_tp, seuil_absence, specialite )');
+    .select('*, modules!inner ( id, intitule, departement, faculte, niveau, volume_cm, volume_td, volume_tp, seuil_absence, specialite )')
+    .not('module_id', 'is', null);
   const scopedQuery =
     user.role === 'N1'
       ? query.eq('modules.departement', user.departement || '')

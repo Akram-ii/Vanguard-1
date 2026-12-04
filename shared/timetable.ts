@@ -29,7 +29,7 @@ export interface SectionInfo {
 }
 
 export interface ConflictDetail {
-  type: 'enseignant' | 'salle' | 'section' | 'groupe';
+  type: 'enseignant' | 'salle' | 'section' | 'groupe' | 'endette';
   message: string;
   seanceId: string;
   moduleIntitule?: string;

@@ -7,6 +7,7 @@ import swaggerUi from 'swagger-ui-express';
 import { openapi } from './openapi.js';
 import apiRouter from './routes/api.js';
 import { getLanIpv4Addresses } from './network.js';
+import { startAbsenceDetectionLoop } from './services/teacherAbsences.js';
 import {
   JUSTIFICATIONS_BUCKET,
   RESOURCES_BUCKET,
@@ -87,6 +88,9 @@ if (fs.existsSync(dist)) {
     res.sendFile(path.join(dist, 'index.html'));
   });
 }
+
+// RG-14 : détection automatique des absences enseignants (aucun appel 15 min après le début).
+startAbsenceDetectionLoop();
 
 ensureStorageBuckets().catch((error) => {
   console.warn(

@@ -134,8 +134,8 @@ export function StudentAbsencesPage() {
           <Card>
             <CardContent>
               <ChartHeader
-                title={tr('Taux injustifié et seuil')}
-                subtitle={tr('Le repère sombre indique le seuil d’alerte configuré par module.')}
+                title={tr('Absences injustifiées et seuil')}
+                subtitle={tr('Le repère sombre indique le seuil d’alerte (en nombre d’absences). Orange : une absence de plus déclenche l’alerte.')}
                 action={
                   <Chip
                     label={`${data?.summaries.filter((summary) => summary.alerte).length || 0} ${tr('alerte(s)')}`}
@@ -147,14 +147,14 @@ export function StudentAbsencesPage() {
               />
               <HorizontalBarChart
                 data={(data?.summaries || []).map((summary) => ({
-                  label: summary.moduleIntitule,
-                  value: Math.round(summary.tauxInjustifie * 100),
-                  marker: Math.round(summary.seuil * 100),
-                  color: summary.alerte ? chartPalette.red : chartPalette.green,
-                  hint: `${summary.moduleIntitule} : ${Math.round(summary.tauxInjustifie * 100)} % (seuil ${Math.round(summary.seuil * 100)} %)`,
+                  label: summary.comptee === false ? `${summary.moduleIntitule} (${tr('non comptée')})` : summary.moduleIntitule,
+                  value: summary.absencesInjustifiees,
+                  marker: summary.comptee === false ? undefined : summary.seuil,
+                  color: summary.alerte ? chartPalette.red : summary.preavis ? chartPalette.amber : chartPalette.green,
+                  hint: `${summary.moduleIntitule} : ${summary.absencesInjustifiees} ${tr('absence(s) injustifiée(s)')} (${tr('seuil')} ${summary.seuil})`,
                 }))}
-                unit=" %"
-                max={100}
+                unit=""
+                max={Math.max(6, ...(data?.summaries || []).map((s) => s.seuil + 1))}
               />
             </CardContent>
           </Card>
@@ -200,21 +200,27 @@ export function StudentAbsencesPage() {
                 <Box>
                   <Typography variant="h3">{summary.moduleIntitule}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {summary.moduleId} · {tr('seuil')} {Math.round(summary.seuil * 100)} %
+                    {summary.moduleId} · {summary.comptee === false ? tr('matière non comptée') : `${tr('seuil')} ${summary.seuil} ${tr('absences')}`}
                   </Typography>
                 </Box>
-                {summary.alerte ? <Chip label={tr('Seuil dépassé')} color="error" size="small" /> : <Chip label={tr('Sous le seuil')} color="success" size="small" variant="outlined" />}
+                {summary.alerte ? (
+                  <Chip label={tr('Seuil atteint')} color="error" size="small" />
+                ) : summary.preavis ? (
+                  <Chip label={tr('Préavis')} color="warning" size="small" />
+                ) : (
+                  <Chip label={tr('Sous le seuil')} color="success" size="small" variant="outlined" />
+                )}
               </Stack>
               <Typography sx={{ mt: 2, fontSize: '1.8rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                {Math.round(summary.tauxInjustifie * 100)} %
+                {summary.absencesInjustifiees} / {summary.seuil}
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {summary.absencesInjustifiees} {tr('absence(s) injustifiée(s)')} / {summary.seancesTenues} {tr('séance(s)')}
               </Typography>
               <LinearProgress
                 variant="determinate"
-                value={Math.min(100, summary.tauxInjustifie * 100)}
-                color={summary.alerte ? 'error' : 'success'}
+                value={Math.min(100, (summary.absencesInjustifiees / Math.max(1, summary.seuil)) * 100)}
+                color={summary.alerte ? 'error' : summary.preavis ? 'warning' : 'success'}
                 sx={{ mt: 1.5, height: 8, borderRadius: 4 }}
               />
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>

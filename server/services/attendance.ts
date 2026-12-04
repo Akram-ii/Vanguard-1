@@ -17,8 +17,10 @@ import { checkThresholdForStudent } from './rates.js';
 import {
   getGroup,
   getModule,
+  getSectionGroupIdsForGroup,
   getSession,
 } from './sessions.js';
+import { listDebtStudentsForSession } from './dettes.js';
 
 export interface RosterStudent {
   id: string;
@@ -33,7 +35,27 @@ export interface RosterStudent {
  * cannot submit or be counted in the roll call.
  */
 async function getAttendanceGroup(session: Session): Promise<Group> {
-  return getGroup(session.groupeId);
+  const group = await getGroup(session.groupeId);
+  // RG-21 : les étudiants endettés qui suivent ce module avec ce groupe figurent sur la liste d'appel.
+  const sectionGroupIds = session.type === 'CM' ? await getSectionGroupIdsForGroup(session.groupeId) : [];
+  const debtors = await listDebtStudentsForSession(session, sectionGroupIds);
+  const known = new Set(group.etudiants.map((s) => s.id));
+  const extra = debtors.filter((s) => !known.has(s.id));
+  return extra.length ? { ...group, etudiants: [...group.etudiants, ...extra] } : group;
+}
+
+/** RG-14 : l'appel est considéré ouvert dès que l'enseignant affiche la liste ou le QR. */
+export async function markAttendanceOpened(session: Session, actor: AuthUser): Promise<void> {
+  if (actor.role !== 'A2' || actor.uid !== session.enseignantId) return;
+  try {
+    await supabase
+      .from('seances')
+      .update({ appel_ouvert_at: new Date().toISOString() })
+      .eq('id', session.id)
+      .is('appel_ouvert_at', null);
+  } catch {
+    // Colonne absente tant que la migration 0015 n'est pas appliquée : sans effet.
+  }
 }
 
 export async function getRoster(
@@ -45,6 +67,7 @@ export async function getRoster(
     throw new HttpError(403, 'Accès à cette séance non autorisé.');
   }
   const group = await getAttendanceGroup(session);
+  await markAttendanceOpened(session, actor);
   const { data: presenceRows, error } = await supabase
     .from('presences')
     .select('*')

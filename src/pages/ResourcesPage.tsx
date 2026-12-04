@@ -404,7 +404,7 @@ export function ResourcesPage() {
                     </Typography>
                     <Chip label={selectedModule.departement} size="small" variant="outlined" />
                     <Typography variant="caption" color="text.secondary">
-                      {tr('Seuil d’absence')} : {Math.round(selectedModule.seuilAbsence * 100)} %
+                      {tr('Seuil d’absence')} : {selectedModule.seuilAbsences} {tr('absences injustifiées')}
                     </Typography>
                   </Stack>
                 </>

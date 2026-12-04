@@ -40,6 +40,20 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     description: 'Chef de département — EDT, validation',
   },
   {
+    email: 'n1.math@demo.local',
+    password: 'Demo123!',
+    label: 'Pr. Kamel Djebbar',
+    role: 'N1',
+    description: 'Chef du département Mathématiques — EMD en brouillon',
+  },
+  {
+    email: 'n1.genie@demo.local',
+    password: 'Demo123!',
+    label: 'Dr. Nadia Rezig',
+    role: 'N1',
+    description: 'Chef du département Ingénieurs — affectation validée',
+  },
+  {
     email: 'doyen@demo.local',
     password: 'Demo123!',
     label: 'Doyenne Amina Cherif',

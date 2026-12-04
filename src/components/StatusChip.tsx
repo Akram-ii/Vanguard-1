@@ -11,6 +11,21 @@ const MAP: Record<string, { label: string; color: 'success' | 'warning' | 'error
   en_attente: { label: 'En attente', color: 'warning' },
   accepte: { label: 'Accepté', color: 'success' },
   refuse: { label: 'Refusé', color: 'error' },
+  // Absences enseignants
+  presumee: { label: 'Présumée', color: 'warning' },
+  declaree: { label: 'Déclarée', color: 'info' },
+  regularisee: { label: 'Régularisée', color: 'info' },
+  justifiee: { label: 'Justifiée', color: 'success' },
+  injustifiee: { label: 'Non justifiée', color: 'error' },
+  // Dettes
+  a_choisir: { label: 'Groupe à choisir', color: 'warning' },
+  inscrit: { label: 'Inscrit', color: 'success' },
+  // Vœux & affectation
+  ouverte: { label: 'Ouverte', color: 'success' },
+  closee: { label: 'Clôturée', color: 'default' },
+  aucune: { label: 'Non lancée', color: 'default' },
+  proposee: { label: 'Proposée', color: 'warning' },
+  validee: { label: 'Validée', color: 'success' },
 };
 
 export function StatusChip({ value, size = 'small' }: { value: string; size?: 'small' | 'medium' }) {

@@ -4,6 +4,7 @@ import type { Presence, PresenceValidation, Session } from '../../shared/types.j
 import { mapPresence, supabase } from '../supabase.js';
 import { HttpError, sessionEnd } from '../utils.js';
 import { buildPublicBaseUrl, getPreferredLanIpv4 } from '../network.js';
+import { markAttendanceOpened } from './attendance.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
 import { getQrTtlSeconds, issueSignedToken, verifySignedToken } from './qrToken.js';
@@ -59,6 +60,7 @@ export async function issueQrToken(
   }
   assertPublished(session);
   assertScanWindow(session);
+  await markAttendanceOpened(session, actor);
   const { token, payload } = issueSignedToken(sessionId);
   const baseUrl = buildPublicBaseUrl({
     configured: process.env.APP_PUBLIC_URL,

@@ -11,6 +11,7 @@ import type {
   StudentAbsenceView,
 } from '../../shared/types.js';
 import {
+  fetchAllRows,
   mapGroup,
   mapJustification,
   mapModule,
@@ -55,7 +56,9 @@ export async function computeRateSummary(
     return {
       moduleId,
       moduleIntitule: module.intitule,
-      seuil: module.seuilAbsence,
+      seuil: module.seuilAbsences,
+      comptee: module.absencesComptees,
+      preavis: false,
       seancesTenues: 0,
       absences: 0,
       absencesJustifiees: 0,
@@ -93,6 +96,8 @@ export async function computeRateSummary(
         (session) =>
           session.groupeId === resolvedGroup &&
           (session.statut === 'publiee' || session.statut === 'rattrapage') &&
+          // RG-11 : les absences en CM ne comptent que si le module le prévoit.
+          (session.type !== 'CM' || module.compterAbsencesCm) &&
           (sessionEnd(session) <= now || Boolean(session.appelClosAt)),
       )
       .map((session) => session.id),
@@ -119,17 +124,25 @@ export async function computeRateSummary(
   const taux = seancesTenues ? absences / seancesTenues : 0;
   const tauxInjustifie = seancesTenues ? absencesInjustifiees / seancesTenues : 0;
 
+  // RG-12 : le seuil est un nombre d'absences injustifiées (5 par défaut).
+  // RG-11 : une matière non comptée ne déclenche ni préavis ni alerte.
+  const seuil = module.seuilAbsences;
+  const comptee = module.absencesComptees;
+  const alerte = comptee && absencesInjustifiees >= seuil;
+  const preavis = comptee && !alerte && seuil > 1 && absencesInjustifiees === seuil - 1;
   return {
     moduleId,
     moduleIntitule: module.intitule,
-    seuil: module.seuilAbsence,
+    seuil,
+    comptee,
     seancesTenues,
     absences,
     absencesJustifiees,
     absencesInjustifiees,
     taux,
     tauxInjustifie,
-    alerte: seancesTenues > 0 && tauxInjustifie >= module.seuilAbsence,
+    alerte,
+    preavis,
   };
 }
 
@@ -142,7 +155,22 @@ export async function checkThresholdForStudent(params: {
 }): Promise<RateSummary | null> {
   const { studentId, studentName, moduleId, groupId, actor } = params;
   const summary = await computeRateSummary(studentId, moduleId, groupId);
-  if (!summary || !summary.alerte) return summary;
+  if (!summary) return summary;
+
+  if (summary.preavis) {
+    await notifyUser(
+      studentId,
+      {
+        type: 'preavis',
+        titre: 'Préavis d’absentéisme',
+        message: `Vous avez ${summary.absencesInjustifiees} absence(s) injustifiée(s) en ${summary.moduleIntitule}. À la prochaine, le seuil de ${summary.seuil} sera atteint.`,
+        lien: '/mes-absences',
+      },
+      `preavis_${moduleId}_${summary.absencesInjustifiees}`,
+    );
+    return summary;
+  }
+  if (!summary.alerte) return summary;
 
   const module = await getModuleOrNull(moduleId);
   if (!module) return summary;
@@ -156,14 +184,14 @@ export async function checkThresholdForStudent(params: {
     .maybeSingle();
   if (existingNotif) return summary;
 
-  const percent = Math.round(summary.tauxInjustifie * 100);
-  const threshold = Math.round(summary.seuil * 100);
+  const count = summary.absencesInjustifiees;
+  const threshold = summary.seuil;
   await notifyUser(
     studentId,
     {
       type: 'seuil',
-      titre: 'Seuil d’absentéisme dépassé',
-      message: `Vous avez ${percent} % d’absences injustifiées en ${summary.moduleIntitule} (seuil ${threshold} %).`,
+      titre: 'Seuil d’absentéisme atteint',
+      message: `Vous avez ${count} absences injustifiées en ${summary.moduleIntitule} (seuil : ${threshold}). Déposez un justificatif si vous en avez un.`,
       lien: '/mes-absences',
     },
     notificationId,
@@ -174,7 +202,7 @@ export async function checkThresholdForStudent(params: {
     {
       type: 'seuil',
       titre: 'Alerte absentéisme',
-      message: `${studentName} dépasse le seuil de ${threshold} % en ${summary.moduleIntitule} (${percent} %).`,
+      message: `${studentName} atteint ${count} absences injustifiées en ${summary.moduleIntitule} (seuil : ${threshold}).`,
       lien: '/justificatifs',
     },
     `seuil_${studentId}_${moduleId}`,
@@ -321,17 +349,18 @@ export async function getGroupAttendanceReport(
     if (!mod) throw new HttpError(404, 'Module introuvable.');
   }
 
-  let sessionQuery = supabase.from('seances').select('*').eq('groupe_id', groupId);
-  let justQuery = supabase.from('justificatifs').select('*').eq('statut', 'accepte');
-
-  if (moduleId) {
-    sessionQuery = sessionQuery.eq('module_id', moduleId);
-    justQuery = justQuery.eq('module_id', moduleId);
-  }
-
-  const [{ data: sessionRows }, { data: justRows }] = await Promise.all([
-    sessionQuery,
-    justQuery,
+  // Pagination : un groupe dépasse vite 1 000 présences / séances sur un semestre (limite PostgREST).
+  const [sessionRows, justRows] = await Promise.all([
+    fetchAllRows((from, to) => {
+      let query = supabase.from('seances').select('*').eq('groupe_id', groupId);
+      if (moduleId) query = query.eq('module_id', moduleId);
+      return query.order('id').range(from, to);
+    }),
+    fetchAllRows((from, to) => {
+      let query = supabase.from('justificatifs').select('presence_id').eq('statut', 'accepte').eq('departement', group.departement);
+      if (moduleId) query = query.eq('module_id', moduleId);
+      return query.order('presence_id').range(from, to);
+    }),
   ]);
 
   const now = new Date();
@@ -341,6 +370,7 @@ export async function getGroupAttendanceReport(
       (s) =>
         s.groupeId === groupId &&
         (s.statut === 'publiee' || s.statut === 'rattrapage') &&
+        (s.type !== 'CM' || !mod || mod.compterAbsencesCm) &&
         (sessionEnd(s) <= now || Boolean(s.appelClosAt)),
     );
   const heldIds = new Set(heldSessions.map((s) => s.id));
@@ -348,13 +378,16 @@ export async function getGroupAttendanceReport(
 
   let presenceRows: Record<string, unknown>[] = [];
   if (heldIds.size > 0) {
-    let presenceQuery = supabase
-      .from('presences')
-      .select('*')
-      .in('seance_id', [...heldIds]);
-    if (moduleId) presenceQuery = presenceQuery.eq('module_id', moduleId);
-    const { data } = await presenceQuery;
-    presenceRows = data || [];
+    const ids = [...heldIds];
+    // Lots de 150 séances pour garder des URL courtes, chaque lot paginé.
+    for (let i = 0; i < ids.length; i += 150) {
+      const chunk = ids.slice(i, i + 150);
+      presenceRows.push(
+        ...(await fetchAllRows((from, to) =>
+          supabase.from('presences').select('*').in('seance_id', chunk).order('id').range(from, to),
+        )),
+      );
+    }
   }
 
   const byStudent = new Map<string, Presence[]>();
@@ -366,7 +399,8 @@ export async function getGroupAttendanceReport(
     byStudent.set(p.etudiantId, list);
   }
 
-  const seuil = mod?.seuilAbsence ?? 0.25;
+  const seuil = mod?.seuilAbsences ?? 5;
+  const comptee = mod ? mod.absencesComptees : true;
   const seancesTenues = heldIds.size;
 
   const rows: GroupAttendanceReportRow[] = group.etudiants.map((student) => {
@@ -388,7 +422,7 @@ export async function getGroupAttendanceReport(
       taux,
       tauxInjustifie,
       seuil,
-      alerte: seancesTenues > 0 && tauxInjustifie >= seuil,
+      alerte: comptee && injustifiees >= seuil,
     };
   });
 
@@ -415,7 +449,7 @@ export function buildGroupAttendanceCsv(report: GroupAttendanceReport): string {
     'Injustifiées',
     'Taux global (%)',
     'Taux injustifié (%)',
-    'Seuil (%)',
+    'Seuil (absences)',
     'Statut',
   ].join(';');
   const lines = report.rows.map((r) =>
@@ -429,7 +463,7 @@ export function buildGroupAttendanceCsv(report: GroupAttendanceReport): string {
       r.injustifiees,
       Math.round(r.taux * 100),
       Math.round(r.tauxInjustifie * 100),
-      Math.round(r.seuil * 100),
+      r.seuil,
       escape(r.alerte ? 'SEUIL DÉPASSÉ' : 'Conforme'),
     ].join(';'),
   );

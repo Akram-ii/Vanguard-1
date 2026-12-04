@@ -23,6 +23,12 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import SecurityIcon from '@mui/icons-material/Security';
+import TuneIcon from '@mui/icons-material/Tune';
+import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
+import EventNoteIcon from '@mui/icons-material/EventNote';
+import PersonOffIcon from '@mui/icons-material/PersonOff';
+import SchoolIcon from '@mui/icons-material/School';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
@@ -58,6 +64,12 @@ export function AppShell() {
     { to: '/mes-absences', label: t.myAbsences, icon: <FactCheckIcon />, roles: ['A1'] as Role[] },
     { to: '/justificatifs', label: t.justifications, icon: <FactCheckIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
     { to: '/ressources', label: t.resources, icon: <FolderOpenIcon />, roles: ['A1', 'A2', 'N1', 'N2', 'N3'] as Role[] },
+    { to: '/emd', label: tr('Examens (EMD)'), icon: <EventNoteIcon />, roles: ['A1', 'A2', 'N1', 'N2', 'N3'] as Role[] },
+    { to: '/absences-enseignants', label: tr('Absences enseignants'), icon: <PersonOffIcon />, roles: ['A2', 'N1', 'N2', 'N3'] as Role[] },
+    { to: '/voeux', label: tr('Vœux & affectation'), icon: <AssignmentIndIcon />, roles: ['A2', 'N1', 'N2', 'N3'] as Role[] },
+    { to: '/dettes', label: role === 'A1' ? tr('Mes dettes') : tr('Étudiants endettés'), icon: <SchoolIcon />, roles: ['A1', 'N1', 'N2', 'N3'] as Role[] },
+    { to: '/editions', label: tr('Éditions'), icon: <PictureAsPdfIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
+    { to: '/parametres', label: tr('Paramètres'), icon: <TuneIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
     { to: '/audit', label: t.audit, icon: <SecurityIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
   ].filter((item) => role && item.roles.includes(role));
   const displayName = profile?.nom || claims?.role || 'Utilisateur';

@@ -19,6 +19,7 @@ import type { AbsenceDashboard, Cv, Justification, Memoire, MemoireStatut, Modul
 import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
+import { IndicatorsPanel } from '../components/IndicatorsPanel';
 import { SessionCard } from '../components/SessionCard';
 import {
   ChartHeader,
@@ -250,22 +251,7 @@ export function DashboardPage() {
         .then((data) => setPending(data))
         .catch(() => undefined);
     }
-    if (role === 'N1' || role === 'A2') {
-      apiFetch<VoeuCampaign[]>('/voeux/campagnes')
-        .then((data) => {
-          setCampaigns(data);
-          if (role === 'N1' && data[0]) void loadVoeuStats(data[0].id);
-        })
-        .catch(() => undefined);
-    }
-    if (role === 'N1' || role === 'N2') {
-      apiFetch<{ modules: Module[] }>('/catalog')
-        .then((data) => {
-          setModules(data.modules || []);
-          if (!affectationModuleId) setAffectationModuleId(data.modules?.[0]?.id || '');
-        })
-        .catch(() => undefined);
-    }
+    // Les vœux et l'affectation ont leur propre page (/voeux).
     if (role === 'A2') {
       apiFetch<Cv[]>('/cvs')
         .then((data) => {
@@ -449,19 +435,19 @@ export function DashboardPage() {
           <Card>
             <CardContent>
               <ChartHeader
-                title={tr('Taux injustifié et seuil')}
+                title={tr('Absences injustifiées et seuil')}
                 subtitle={tr('Le repère sombre indique le seuil configuré pour chaque module.')}
               />
               <HorizontalBarChart
                 data={absences.summaries.map((summary) => ({
-                  label: summary.moduleIntitule,
-                  value: Math.round(summary.tauxInjustifie * 100),
-                  marker: Math.round(summary.seuil * 100),
-                  color: summary.alerte ? chartPalette.red : chartPalette.green,
-                  hint: `${summary.moduleIntitule} : ${Math.round(summary.tauxInjustifie * 100)} % (seuil ${Math.round(summary.seuil * 100)} %)`,
+                  label: summary.comptee === false ? `${summary.moduleIntitule} (${tr('non comptée')})` : summary.moduleIntitule,
+                  value: summary.absencesInjustifiees,
+                  marker: summary.comptee === false ? undefined : summary.seuil,
+                  color: summary.alerte ? chartPalette.red : summary.preavis ? chartPalette.amber : chartPalette.green,
+                  hint: `${summary.moduleIntitule} : ${summary.absencesInjustifiees} ${tr('absence(s) injustifiée(s)')} (${tr('seuil')} ${summary.seuil})`,
                 }))}
-                unit=" %"
-                max={100}
+                unit=""
+                max={Math.max(6, ...absences.summaries.map((s) => s.seuil + 1))}
               />
             </CardContent>
           </Card>
@@ -507,146 +493,8 @@ export function DashboardPage() {
         </Alert>
       )}
 
-      {(role === 'N1' || role === 'N2') && (
-        <Box sx={{ mb: 3 }}>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
-            <Typography variant="h2">{tr('Campagnes de vœux')}</Typography>
-            {role === 'N1' && (
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<FactCheckIcon />}
-                onClick={() => void openVoeuCampaign(voeuModuleId)}
-                disabled={!voeuModuleId}
-              >
-                {tr('Ouvrir une campagne')}
-              </Button>
-            )}
-          </Stack>
-          {role === 'N1' && (
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-              <TextField
-                select
-                label={tr('Module')}
-                value={voeuModuleId}
-                onChange={(event) => setVoeuModuleId(event.target.value)}
-                sx={{ minWidth: 280 }}
-              >
-                {modules.map((module) => (
-                  <MenuItem key={module.id} value={module.id}>
-                    {module.intitule}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Stack>
-          )}
-          {voeuFeedback && <Alert severity={voeuFeedback.severity} sx={{ mb: 2 }}>{voeuFeedback.message}</Alert>}
-          {campaigns.length === 0 ? (
-            <Alert severity="info">
-              {tr(role === 'N1' ? 'Aucune campagne de vœux pour ce département.' : 'Aucune campagne de vœux pour cette faculté.')}
-            </Alert>
-          ) : (
-            <Stack spacing={2}>
-              {campaigns.map((campaign) => (
-                <Card key={campaign.id}>
-                  <CardContent>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} flexWrap="wrap">
-                      <Box>
-                        <Typography variant="h3">{campaign.moduleIntitule || campaign.moduleId}</Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {tr('Campagne ouverte le')} {new Date(campaign.createdAt).toLocaleDateString(locale)}
-                        </Typography>
-                      </Box>
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <Chip label={tr(campaign.statut === 'ouverte' ? 'Ouverte' : 'Fermée')} color={campaign.statut === 'ouverte' ? 'success' : 'default'} size="small" />
-                        <Button size="small" variant="outlined" onClick={() => void loadVoeuStats(campaign.id)}>{tr('Statistiques')}</Button>
-                        {role === 'N1' && campaign.statut === 'ouverte' && (
-                          <Button size="small" variant="contained" color="error" onClick={() => void closeVoeuCampaign(campaign.id)}>{tr('Fermer')}</Button>
-                        )}
-                      </Stack>
-                    </Stack>
-                    {stats?.campagneId === campaign.id && (
-                      <Stack
-                        direction={{ xs: 'column', sm: 'row' }}
-                        spacing={2.5}
-                        alignItems="center"
-                        sx={{ mt: 2, pt: 2, borderTop: '1px dashed', borderColor: 'divider' }}
-                      >
-                        <ProgressRing
-                          value={Math.round(stats.taux * 100)}
-                          size={104}
-                          thickness={10}
-                          color={stats.taux >= 0.75 ? brand.green : stats.taux >= 0.4 ? brand.azure : brand.amber}
-                          caption={tr('vœux')}
-                        />
-                        <Box sx={{ minWidth: 0 }}>
-                          <Typography variant="subtitle1">
-                            {stats.submitted} / {stats.expectedTeachers} {tr('enseignant(s) ont répondu')}
-                          </Typography>
-                          <Typography variant="body2" color="text.secondary">
-                            {tr('Taux de participation à la campagne du module')} {stats.moduleId}.
-                          </Typography>
-                        </Box>
-                      </Stack>
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
-            </Stack>
-          )}
-        </Box>
-      )}
+      {(role === 'N1' || role === 'N2' || role === 'N3') && <IndicatorsPanel />}
 
-      {role === 'A2' && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h2">{tr('Campagne de vœux')}</Typography>
-          {campaigns.length === 0 ? (
-            <Alert severity="info">{tr('Aucune campagne de vœux ouverte pour vos modules.')}</Alert>
-          ) : (
-            <Card>
-              <CardContent>
-                <Stack component="form" spacing={2} onSubmit={submitVoeu}>
-                  <Typography variant="subtitle1">{tr('Soumettre un vœu de charge de cours')}</Typography>
-                  <TextField
-                    select
-                    required
-                    label={tr('Module')}
-                    value={voeuModuleId}
-                    onChange={(event) => setVoeuModuleId(event.target.value)}
-                  >
-                    {campaigns.map((campaign) => (
-                      <MenuItem key={campaign.id} value={campaign.moduleId}>
-                        {campaign.moduleIntitule || campaign.moduleId}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField required label={tr('Niveau')} value={voeuNiveau} onChange={(event) => setVoeuNiveau(event.target.value)} />
-                  <TextField
-                    required
-                    select
-                    label={tr('Type de cours')}
-                    value={voeuTypeCours}
-                    onChange={(event) => setVoeuTypeCours(event.target.value as 'CM' | 'TD' | 'TP')}
-                  >
-                    <MenuItem value="CM">CM</MenuItem>
-                    <MenuItem value="TD">TD</MenuItem>
-                    <MenuItem value="TP">TP</MenuItem>
-                  </TextField>
-                  <Stack direction="row" spacing={2}>
-                    <TextField required label={tr('Créneau début')} value={voeuCreneauDebut} onChange={(event) => setVoeuCreneauDebut(event.target.value)} />
-                    <TextField required label={tr('Créneau fin')} value={voeuCreneauFin} onChange={(event) => setVoeuCreneauFin(event.target.value)} />
-                  </Stack>
-                  <TextField label={tr('Contraintes')} multiline minRows={2} value={voeuContraintes} onChange={(event) => setVoeuContraintes(event.target.value)} />
-                  <Button type="submit" variant="contained" disabled={voeuSubmitting || !voeuModuleId}>
-                    {voeuSubmitting ? tr('Soumission…') : tr('Soumettre mon vœu')}
-                  </Button>
-                  {voeuFeedback && <Alert severity={voeuFeedback.severity}>{voeuFeedback.message}</Alert>}
-                </Stack>
-              </CardContent>
-            </Card>
-          )}
-        </Box>
-      )}
 
       {role === 'A2' && (
         <Box sx={{ mb: 3 }}>
@@ -671,49 +519,6 @@ export function DashboardPage() {
         </Box>
       )}
 
-      {role === 'N1' && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h2">{tr('Affectation des charges')}</Typography>
-          <Card>
-            <CardContent>
-              <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
-                <TextField select label={tr('Module')} value={affectationModuleId} onChange={(event) => setAffectationModuleId(event.target.value)} sx={{ minWidth: 280 }}>
-                  {modules.map((module) => (
-                    <MenuItem key={module.id} value={module.id}>{module.intitule}</MenuItem>
-                  ))}
-                </TextField>
-                <Button variant="contained" onClick={() => void loadAffectation()} disabled={!affectationModuleId}>{tr("Calculer l'affectation")}</Button>
-              </Stack>
-              {affectationFeedback && <Alert severity={affectationFeedback.severity}>{affectationFeedback.message}</Alert>}
-              {affectation && (
-                <>
-                  <Typography variant="subtitle1">{tr('Récapitulatif des charges (B-02)')}</Typography>
-                  {affectation.recap.map((entry) => (
-                    <Box key={`${entry.moduleId}-${entry.typeCours}`} sx={{ mb: 1 }}>
-                      <Typography variant="body1">{entry.moduleIntitule} — {entry.typeCours} ({entry.niveau}) : {entry.heures} h</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {tr('Vœux')} : {entry.enseignants.length ? entry.enseignants.map((e) => `${e.enseignantNom} (${tr(e.statut)})`).join(', ') : tr('Aucun vœu')}
-                      </Typography>
-                    </Box>
-                  ))}
-                  <Typography variant="subtitle1">{tr('Heures complémentaires')}</Typography>
-                  {affectation.heuresComplementaires.length === 0 ? (
-                    <Alert severity="success">{tr('Aucune heure complémentaire : les charges planifiées sont couvertes.')}</Alert>
-                  ) : (
-                    <Stack spacing={0.5}>
-                      {affectation.heuresComplementaires.map((item) => (
-                        <Typography key={item.enseignantId} variant="body2">
-                          {item.enseignantNom} : {item.heuresComplementaires} {tr('h complémentaires')}
-                        </Typography>
-                      ))}
-                    </Stack>
-                  )}
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </Box>
-      )}
 
       {(role === 'A1' || role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
         <Box sx={{ mb: 3 }}>

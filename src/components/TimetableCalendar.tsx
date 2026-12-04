@@ -445,7 +445,11 @@ export function TimetableCalendar({
 
                     {positioned.map(({ session, topMinutes, heightMinutes, lane, laneCount }) => {
                       const active = dragging?.id === session.id;
-                      const draggable = canEdit && session.statut === 'brouillon';
+                      // Brouillons : modification libre. Séances publiées : déplacement contrôlé + notification.
+                      const draggable =
+                        canEdit &&
+                        (session.statut === 'brouillon' ||
+                          ((session.statut === 'publiee' || session.statut === 'rattrapage') && !session.appelClosAt));
                       const accent = statusAccent(session.statut, theme.palette.primary.main);
                       const background =
                         session.statut === 'brouillon'
@@ -519,7 +523,14 @@ export function TimetableCalendar({
                             </Typography>
                             <Box sx={{ flex: 1, minWidth: 0 }} />
                             {draggable && (
-                              <Tooltip title={tr('Glisser pour déplacer ce brouillon')} enterDelay={600}>
+                              <Tooltip
+                                title={tr(
+                                  session.statut === 'brouillon'
+                                    ? 'Glisser pour déplacer ce brouillon'
+                                    : 'Glisser pour déplacer cette séance publiée (les concernés sont notifiés)',
+                                )}
+                                enterDelay={600}
+                              >
                                 <DragIndicatorIcon
                                   sx={{ fontSize: 15, color: alpha(accent, 0.7), flexShrink: 0 }}
                                 />
@@ -799,7 +810,7 @@ export function TimetableCalendar({
       {canEdit && isDesktop && (
         <Alert severity="info" icon={false} sx={{ mt: 1.5 }} className="no-print">
           <Typography variant="body2">
-            <strong>{tr('Glissez-déposez')}</strong> {tr('un brouillon pour le déplacer dans la semaine. Les séances publiées sont verrouillées ; utilisez le rattrapage ou le remplacement.')}
+            <strong>{tr('Glissez-déposez')}</strong> {tr('une séance pour la déplacer dans la semaine. Un brouillon est modifié directement ; une séance publiée est revérifiée (conflits, grille, calendrier) puis l’enseignant et les étudiants concernés sont notifiés.')}
           </Typography>
         </Alert>
       )}

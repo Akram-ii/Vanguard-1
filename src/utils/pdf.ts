@@ -1,0 +1,107 @@
+import { jsPDF } from 'jspdf';
+
+/** Les polices standard de jsPDF (WinAnsi) ne couvrent pas tous les signes typographiques. */
+export function pdfText(value: string): string {
+  return value
+    .replace(/[’‘]/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/·/g, '|')
+    .replace(/→/g, '->')
+    .replace(/ /g, ' ');
+}
+
+export async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const response = await fetch('/logo.png');
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface PdfDocOptions {
+  code: string;
+  title: string;
+  subtitle: string;
+  orientation?: 'portrait' | 'landscape';
+}
+
+/** Document officiel : en-tête établissement, code de l'édition, titre et date d'édition. */
+export async function createOfficialPdf(options: PdfDocOptions): Promise<{ pdf: jsPDF; y: number; margin: number; width: number }> {
+  const pdf = new jsPDF({ orientation: options.orientation || 'portrait', unit: 'mm', format: 'a4' });
+  const margin = 14;
+  const width = pdf.internal.pageSize.getWidth();
+  const logo = await loadLogoDataUrl();
+  if (logo) pdf.addImage(logo, 'PNG', margin, 10, 18, 18);
+  const textX = logo ? margin + 22 : margin;
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(12);
+  pdf.setTextColor(11, 49, 88);
+  pdf.text(pdfText('Université Badji Mokhtar Annaba'), textX, 16);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8.5);
+  pdf.setTextColor(82, 100, 122);
+  pdf.text(pdfText('PUI | R2 Pédagogie'), textX, 21);
+  pdf.text(pdfText(`${options.code} | Édité le ${new Date().toLocaleString('fr-FR')}`), width - margin, 16, { align: 'right' });
+  pdf.setDrawColor(197, 34, 31);
+  pdf.setLineWidth(0.6);
+  pdf.line(margin, 31, width - margin, 31);
+  pdf.setTextColor(17, 24, 39);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(14);
+  pdf.text(pdfText(options.title), margin, 40);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9.5);
+  pdf.setTextColor(63, 74, 90);
+  pdf.text(pdfText(options.subtitle), margin, 46);
+  return { pdf, y: 54, margin, width };
+}
+
+/** Tableau simple avec retour à la ligne et saut de page. */
+export function drawTable(
+  pdf: jsPDF,
+  params: { x: number; y: number; widths: number[]; header: string[]; rows: string[][]; fontSize?: number },
+): number {
+  const { x, widths, header } = params;
+  const fontSize = params.fontSize ?? 8.5;
+  const lineHeight = fontSize * 0.45;
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  let y = params.y;
+
+  const drawRow = (cells: string[], isHeader: boolean) => {
+    pdf.setFont('helvetica', isHeader ? 'bold' : 'normal');
+    pdf.setFontSize(fontSize);
+    const wrapped = cells.map((cell, i) => pdf.splitTextToSize(pdfText(cell || ''), widths[i] - 3) as string[]);
+    const height = Math.max(...wrapped.map((lines) => lines.length)) * lineHeight + 3;
+    if (y + height > pageHeight - 14) {
+      pdf.addPage();
+      y = 16;
+      if (!isHeader) drawRow(header, true);
+    }
+    let cx = x;
+    if (isHeader) {
+      pdf.setFillColor(238, 241, 246);
+      pdf.rect(x, y, widths.reduce((a, b) => a + b, 0), height, 'F');
+    }
+    pdf.setDrawColor(213, 220, 230);
+    pdf.setLineWidth(0.2);
+    wrapped.forEach((lines, i) => {
+      pdf.setTextColor(17, 24, 39);
+      pdf.text(lines, cx + 1.5, y + lineHeight + 0.6);
+      pdf.rect(cx, y, widths[i], height);
+      cx += widths[i];
+    });
+    y += height;
+  };
+
+  drawRow(header, true);
+  for (const row of params.rows) drawRow(row, false);
+  return y;
+}

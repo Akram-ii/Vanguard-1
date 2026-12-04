@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import type { NotificationType } from '../../shared/types.js';
 import { supabase } from '../supabase.js';
 
 export interface NotificationInput {
-  type: 'edt_publie' | 'justificatif' | 'seuil' | 'systeme';
+  type: NotificationType;
   titre: string;
   message: string;
   lien?: string;

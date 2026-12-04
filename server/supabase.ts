@@ -42,6 +42,7 @@ export function mapUserProfile(row: Record<string, unknown>): UserProfile {
     profil: row.profil as UserProfile['profil'],
     departement: String(row.departement),
     faculte: String(row.faculte),
+    grade: row.grade ? String(row.grade) : null,
   };
 }
 
@@ -78,7 +79,10 @@ export function mapModule(row: Record<string, unknown>): Module {
       td: Number(row.volume_td ?? 0),
       tp: Number(row.volume_tp ?? 0),
     },
-    seuilAbsence: Number(row.seuil_absence),
+    seuilAbsence: Number(row.seuil_absence ?? 0.25),
+    seuilAbsences: Number(row.seuil_absences ?? 5),
+    absencesComptees: row.absences_comptees === undefined ? true : Boolean(row.absences_comptees),
+    compterAbsencesCm: Boolean(row.compter_absences_cm ?? false),
     departement: String(row.departement),
     faculte: String(row.faculte),
     specialite: String(row.specialite),
@@ -214,4 +218,22 @@ export function mapNotification(row: Record<string, unknown>): Notification {
     readAt: row.read_at ? String(row.read_at) : null,
     createdAt: String(row.created_at),
   };
+}
+
+/**
+ * PostgREST renvoie au plus 1 000 lignes par requête : on pagine pour les tables volumineuses
+ * (présences, séances, justificatifs). `build` reçoit la plage à charger et doit trier sur une
+ * colonne unique pour une pagination stable.
+ */
+export async function fetchAllRows<T = Record<string, unknown>>(
+  build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize = 1000,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await build(from, from + pageSize - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) return rows;
+  }
 }

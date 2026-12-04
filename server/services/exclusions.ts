@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 import type { AuthUser } from '../auth.js';
-import type { ExclusionCandidate, ExclusionCase } from '../../shared/types.js';
-import { mapGroup, mapModule, supabase } from '../supabase.js';
-import { HttpError } from '../utils.js';
+import type { ExclusionCandidate, ExclusionCase, Group, Module } from '../../shared/types.js';
+import { fetchAllRows, mapGroup, mapModule, mapSession, supabase } from '../supabase.js';
+import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyN2Faculty, notifyUser } from './notifications.js';
-import { computeRateSummary, getGroupAttendanceReport } from './rates.js';
+import { computeRateSummary } from './rates.js';
 import { recordProgresTransmission } from './resilience.js';
 
 function makeCaseId(etudiantId: string, moduleId: string): string {
@@ -16,6 +16,119 @@ function makeCaseId(etudiantId: string, moduleId: string): string {
 function makeVerificationCode(caseId: string, decidedAt: string): string {
   const hash = createHash('sha256').update(`${caseId}:${decidedAt}`).digest('hex').slice(0, 12).toUpperCase();
   return `EXCL-${hash}`;
+}
+
+/**
+ * Étudiants au-dessus du seuil, pour tous les groupes et modules du périmètre, en quelques requêtes
+ * paginées (au lieu d'un rapport d'assiduité par couple groupe × module). Mêmes règles que
+ * getGroupAttendanceReport : séances publiées ou de rattrapage tenues, CM comptés seulement si le
+ * module le prévoit, absences moins justificatifs acceptés, matière comptée et seuil en nombre.
+ */
+async function computeExclusionCandidates(
+  groups: Group[],
+  modules: Module[],
+  existingCases: Map<string, ExclusionCase>,
+): Promise<ExclusionCandidate[]> {
+  if (!groups.length || !modules.length) return [];
+  const groupIds = groups.map((g) => g.id);
+  const departements = [...new Set(groups.map((g) => g.departement))];
+  const moduleById = new Map(modules.map((m) => [m.id, m]));
+
+  const [sessionRows, absentRows, acceptedRows] = await Promise.all([
+    fetchAllRows((from, to) =>
+      supabase
+        .from('seances')
+        .select('id, module_id, type, groupe_id, jour, heure_debut, heure_fin, statut, appel_clos_at')
+        .in('groupe_id', groupIds)
+        .in('statut', ['publiee', 'rattrapage'])
+        .order('id')
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      supabase
+        .from('presences')
+        .select('id, seance_id, etudiant_id')
+        .eq('statut', 'absent')
+        .in('departement', departements)
+        .order('id')
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      supabase
+        .from('justificatifs')
+        .select('presence_id')
+        .eq('statut', 'accepte')
+        .in('departement', departements)
+        .order('presence_id')
+        .range(from, to),
+    ),
+  ]);
+
+  const now = new Date();
+  // Séances tenues par couple groupe × module.
+  const heldByGroupModule = new Map<string, Set<string>>();
+  const sessionKey = new Map<string, string>();
+  for (const row of sessionRows) {
+    const session = mapSession({
+      ...row,
+      semestre: '',
+      enseignant_id: '',
+      salle_code: '',
+      departement: '',
+      faculte: '',
+      module_intitule: '',
+      groupe_libelle: '',
+      enseignant_nom: '',
+      salle_libelle: '',
+    });
+    const mod = moduleById.get(session.moduleId);
+    if (!mod) continue;
+    if (session.type === 'CM' && !mod.compterAbsencesCm) continue;
+    if (!(sessionEnd(session) <= now || session.appelClosAt)) continue;
+    const key = `${session.groupeId}|${session.moduleId}`;
+    const set = heldByGroupModule.get(key) || new Set<string>();
+    set.add(session.id);
+    heldByGroupModule.set(key, set);
+    sessionKey.set(session.id, key);
+  }
+
+  const accepted = new Set(acceptedRows.map((r) => String(r.presence_id)));
+  const unjustified = new Map<string, number>();
+  for (const row of absentRows) {
+    const key = sessionKey.get(String(row.seance_id));
+    if (!key || accepted.has(String(row.id))) continue;
+    const studentKey = `${key}|${row.etudiant_id}`;
+    unjustified.set(studentKey, (unjustified.get(studentKey) || 0) + 1);
+  }
+
+  const candidates: ExclusionCandidate[] = [];
+  for (const group of groups) {
+    for (const mod of modules) {
+      if (mod.departement !== group.departement || !mod.absencesComptees) continue;
+      const held = heldByGroupModule.get(`${group.id}|${mod.id}`)?.size || 0;
+      if (!held) continue;
+      for (const student of group.etudiants) {
+        const injustifiees = unjustified.get(`${group.id}|${mod.id}|${student.id}`) || 0;
+        if (injustifiees < mod.seuilAbsences) continue;
+        if (existingCases.has(makeCaseId(student.id, mod.id))) continue;
+        candidates.push({
+          etudiantId: student.id,
+          etudiantNom: student.nom,
+          moduleId: mod.id,
+          moduleIntitule: mod.intitule,
+          groupeId: group.id,
+          groupeLibelle: group.libelle,
+          departement: group.departement,
+          faculte: group.faculte,
+          seancesTenues: held,
+          absencesInjustifiees: injustifiees,
+          tauxInjustifie: injustifiees / held,
+          seuil: mod.seuilAbsences,
+        });
+      }
+    }
+  }
+  return candidates;
 }
 
 export async function listExclusions(
@@ -124,34 +237,7 @@ export async function listExclusions(
   );
   const modules = (moduleRows || []).map(mapModule);
 
-  const candidates: ExclusionCandidate[] = [];
-  for (const group of groups) {
-    const deptModules = modules.filter((m) => m.departement === group.departement);
-    for (const mod of deptModules) {
-      const report = await getGroupAttendanceReport(group.id, mod.id, actor);
-      if (report.rows.every((r) => r.seancesTenues === 0)) continue;
-      for (const row of report.rows) {
-        if (!row.alerte) continue;
-        const id = makeCaseId(row.etudiantId, mod.id);
-        if (casesMap.has(id)) continue;
-        candidates.push({
-          etudiantId: row.etudiantId,
-          etudiantNom: row.etudiantNom,
-          moduleId: mod.id,
-          moduleIntitule: mod.intitule,
-          groupeId: group.id,
-          groupeLibelle: group.libelle,
-          departement: group.departement,
-          faculte: group.faculte,
-          seancesTenues: row.seancesTenues,
-          absencesInjustifiees: row.injustifiees,
-          tauxInjustifie: row.tauxInjustifie,
-          seuil: row.seuil,
-        });
-      }
-    }
-  }
-
+  const candidates = await computeExclusionCandidates(groups, modules, casesMap);
   return { candidates, cases };
 }
 

@@ -101,6 +101,8 @@ import { listCvs, upsertCv } from '../services/cvs.js';
 import { computeModuleAffectation } from '../services/affectations.js';
 import { advanceMemoire, createMemoire, listMemoires } from '../services/memoires.js';
 import { deletePublication, importOrcidPublications, listPublications } from '../services/publications.js';
+import { updateModuleAttendanceSettings } from '../services/settings.js';
+import extensionsRouter from './extensions.js';
 
 const router = Router();
 const upload = multer({
@@ -197,6 +199,8 @@ router.post(
 );
 
 router.use(requireAuth);
+// Paramètres, calendrier, EMD, absences enseignants, dettes, vœux de département, éditions.
+router.use(extensionsRouter);
 
 router.get(
   '/me',
@@ -636,11 +640,14 @@ router.patch(
   '/modules/:id/threshold',
   asyncHandler(async (req, res) => {
     const input = parse(moduleThresholdSchema, req.body);
-    const updated = await updateModuleThreshold(
-      String(req.params.id),
-      input.seuilAbsence,
-      req.user as AuthUser,
-    );
+    const updated =
+      input.seuilAbsences !== undefined
+        ? await updateModuleAttendanceSettings(
+            String(req.params.id),
+            { seuilAbsences: input.seuilAbsences },
+            req.user as AuthUser,
+          )
+        : await updateModuleThreshold(String(req.params.id), input.seuilAbsence!, req.user as AuthUser);
     res.json(updated);
   }),
 );

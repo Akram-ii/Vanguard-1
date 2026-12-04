@@ -14,6 +14,7 @@ export interface UserProfile {
   profil: Role;
   departement: string;
   faculte: string;
+  grade?: string | null;
 }
 
 export interface StudentRef {
@@ -37,7 +38,14 @@ export interface Module {
   intitule: string;
   niveau: string;
   volumes: { cm: number; td: number; tp: number };
+  /** Ancien seuil en ratio (0..1), conservé pour compatibilité. */
   seuilAbsence: number;
+  /** RG-12 : seuil en nombre d'absences injustifiées (5 par défaut). */
+  seuilAbsences: number;
+  /** RG-11 : la matière est-elle soumise au suivi d'assiduité ? */
+  absencesComptees: boolean;
+  /** RG-11 : les absences en cours magistral (CM) sont-elles comptées ? */
+  compterAbsencesCm: boolean;
   departement: string;
   faculte: string;
   specialite: string;
@@ -156,9 +164,25 @@ export interface ResourceVersion {
   commentaire?: string;
 }
 
+export type NotificationType =
+  | 'edt_publie'
+  | 'justificatif'
+  | 'seuil'
+  | 'systeme'
+  | 'preavis'
+  | 'seance_modifiee'
+  | 'emd'
+  | 'absence_enseignant'
+  | 'remplacement'
+  | 'voeux'
+  | 'affectation'
+  | 'salle'
+  | 'dette'
+  | 'calendrier';
+
 export interface Notification {
   id: string;
-  type: 'edt_publie' | 'justificatif' | 'seuil' | 'systeme';
+  type: NotificationType;
   titre: string;
   message: string;
   lien?: string;
@@ -188,6 +212,10 @@ export interface RateSummary {
   taux: number;
   tauxInjustifie: number;
   alerte: boolean;
+  /** Une absence injustifiée de plus déclenche l'alerte. */
+  preavis?: boolean;
+  /** false si la matière n'est pas soumise au suivi (RG-11). */
+  comptee?: boolean;
 }
 
 export interface StudentAbsenceView {
@@ -431,4 +459,228 @@ export interface Publication {
   statut: PublicationStatut;
   createdAt: string;
   updatedAt: string;
+}
+
+// ===== Paramètres de département (RG-02, RG-15, RG-18) =====
+
+export type GrilleType = 'normale' | 'ramadan';
+
+export interface GrilleHoraire {
+  departement: string;
+  type: GrilleType;
+  creneaux: TimeSlot[];
+  pause: TimeSlot | null;
+  updatedAt?: string;
+}
+
+export interface Ponderation {
+  departement: string;
+  type: SessionType;
+  coefficient: number;
+}
+
+export interface ChargeReference {
+  departement: string;
+  grade: string;
+  volumeHebdo: number;
+}
+
+export interface DepartmentSettings {
+  departement: string;
+  grilles: { normale: GrilleHoraire | null; ramadan: GrilleHoraire | null };
+  ponderations: Ponderation[];
+  charges: ChargeReference[];
+}
+
+export interface SalleAttribution {
+  salleCode: string;
+  departement: string;
+  faculte: string;
+  attribuePar?: string | null;
+  attribueAt: string;
+}
+
+// ===== Calendrier universitaire (RG-19, RG-20) =====
+
+export type CalendrierPeriodeType = 'semestre' | 'ferie' | 'vacances' | 'ramadan' | 'examens';
+
+export interface CalendrierPeriode {
+  id: string;
+  annee: string;
+  type: CalendrierPeriodeType;
+  libelle: string;
+  dateDebut: string;
+  dateFin: string;
+  semestre?: string | null;
+}
+
+// ===== EMD (E-09, E-11, E-12) =====
+
+export type EmdStatut = 'brouillon' | 'publiee' | 'annulee';
+
+export interface Emd {
+  id: string;
+  moduleId: string;
+  moduleIntitule: string;
+  semestre: string;
+  sectionKey: string;
+  sectionLabel: string;
+  groupeIds: string[];
+  jour: string;
+  creneau: TimeSlot;
+  salles: string[];
+  surveillants: string[];
+  surveillantsNoms: string[];
+  effectif: number;
+  capacite: number;
+  statut: EmdStatut;
+  departement: string;
+  faculte: string;
+  createdAt: string;
+  publishedAt?: string | null;
+}
+
+export interface EmdConflict {
+  type: 'surveillant' | 'salle' | 'section' | 'capacite' | 'calendrier';
+  message: string;
+}
+
+// ===== Absences des enseignants (AE-01 … AE-08, RG-14) =====
+
+export type AbsenceEnseignantStatut =
+  | 'presumee'
+  | 'declaree'
+  | 'regularisee'
+  | 'justifiee'
+  | 'injustifiee'
+  | 'annulee';
+
+export interface AbsenceEnseignant {
+  id: string;
+  enseignantId: string;
+  enseignantNom: string;
+  seanceId?: string | null;
+  seance?: Session | null;
+  dateDebut: string;
+  dateFin: string;
+  origine: 'declaree' | 'detectee';
+  statut: AbsenceEnseignantStatut;
+  motif: string;
+  decisionMotif: string;
+  decideurId?: string | null;
+  decidedAt?: string | null;
+  action: 'aucune' | 'remplacement' | 'rattrapage';
+  remplacantId?: string | null;
+  remplacantNom?: string | null;
+  seancesIds: string[];
+  departement: string;
+  faculte: string;
+  createdAt: string;
+}
+
+export interface AbsenceEnseignantStats {
+  enseignantId: string;
+  enseignantNom: string;
+  total: number;
+  justifiees: number;
+  injustifiees: number;
+  enAttente: number;
+  remplacees: number;
+}
+
+// ===== Étudiants endettés (RG-21) =====
+
+export interface InscriptionDette {
+  id: string;
+  etudiantId: string;
+  etudiantNom: string;
+  groupeOrigineId: string;
+  moduleId: string;
+  moduleIntitule: string;
+  groupeDetteId?: string | null;
+  statut: 'a_choisir' | 'inscrit';
+  departement: string;
+  faculte: string;
+  createdAt: string;
+  chosenAt?: string | null;
+}
+
+export interface DetteOption {
+  groupeId: string;
+  groupeLibelle: string;
+  seances: Session[];
+  compatible: boolean;
+  conflits: string[];
+}
+
+// ===== Campagne de vœux de département & affectations (V-01 … V-06) =====
+
+export interface VoeuCampaignDept {
+  id: string;
+  titre: string;
+  departement: string;
+  semestre: string;
+  dateLimite?: string | null;
+  statut: VoeuCampaignStatut;
+  affectationStatut: 'aucune' | 'proposee' | 'validee';
+  relanceAt?: string | null;
+  createdAt: string;
+  closedAt?: string | null;
+  validatedAt?: string | null;
+}
+
+export interface VoeuChoix {
+  id: string;
+  moduleId: string;
+  moduleIntitule?: string;
+  typeCours: SessionType;
+  rang: number;
+  creneaux: VoeuCreneau[];
+  contraintes: string;
+}
+
+export interface VoeuTeacherStatus {
+  enseignantId: string;
+  enseignantNom: string;
+  grade?: string | null;
+  choix: number;
+  soumis: boolean;
+}
+
+export interface Affectation {
+  id: string;
+  campagneId: string;
+  moduleId: string;
+  moduleIntitule: string;
+  type: SessionType;
+  cible: string;
+  cibleLibelle: string;
+  heuresHebdo: number;
+  enseignantId?: string | null;
+  enseignantNom?: string | null;
+  vacataire: boolean;
+  origine: 'voeu' | 'vacataire' | 'manuel';
+  rangVoeu?: number | null;
+  statut: 'proposee' | 'validee';
+}
+
+export interface ChargeEnseignant {
+  enseignantId: string;
+  enseignantNom: string;
+  grade?: string | null;
+  vacataire: boolean;
+  heuresHebdo: number;
+  /** Heures pondérées (heures base) selon RG-15. */
+  heuresBase: number;
+  chargeReference: number;
+  /** Heures complémentaires = dépassement de la charge de référence (RG-18). */
+  heuresComplementaires: number;
+  surcharge: boolean;
+}
+
+export interface AffectationOverview {
+  campagne: VoeuCampaignDept;
+  affectations: Affectation[];
+  charges: ChargeEnseignant[];
+  nonCouvertes: number;
 }

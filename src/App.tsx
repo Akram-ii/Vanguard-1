@@ -12,6 +12,12 @@ import { ResourcesPage } from './pages/ResourcesPage';
 import { AuditPage } from './pages/AuditPage';
 import { LoginPage } from './pages/LoginPage';
 import { ScanPage } from './pages/ScanPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { VoeuxPage } from './pages/VoeuxPage';
+import { EmdPage } from './pages/EmdPage';
+import { TeacherAbsencesPage } from './pages/TeacherAbsencesPage';
+import { DettesPage } from './pages/DettesPage';
+import { EditionsPage } from './pages/EditionsPage';
 
 export default function App() {
   const { user, claims, loading, error } = useAuth();
@@ -43,6 +49,12 @@ export default function App() {
         <Route path="justificatifs" element={<JustificationsPage />} />
         <Route path="ressources" element={<ResourcesPage />} />
         <Route path="audit" element={<AuditPage />} />
+        <Route path="parametres" element={<SettingsPage />} />
+        <Route path="voeux" element={<VoeuxPage />} />
+        <Route path="emd" element={<EmdPage />} />
+        <Route path="absences-enseignants" element={<TeacherAbsencesPage />} />
+        <Route path="dettes" element={<DettesPage />} />
+        <Route path="editions" element={<EditionsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
