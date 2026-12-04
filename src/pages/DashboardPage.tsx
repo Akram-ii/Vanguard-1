@@ -44,6 +44,9 @@ const ROLE_DESCRIPTION: Record<Role, string> = {
   N3: 'Vous bénéficiez d’une vue globale en lecture seule.',
 };
 
+/** CDC v2.0 : CV académique, publications et encadrement des mémoires sont hors périmètre. */
+const OUT_OF_SCOPE_VISIBLE = false;
+
 export function DashboardPage() {
   const { role, claims, user } = useAuth();
   const { lang, t, tr } = useI18n();
@@ -496,7 +499,7 @@ export function DashboardPage() {
       {(role === 'N1' || role === 'N2' || role === 'N3') && <IndicatorsPanel />}
 
 
-      {role === 'A2' && (
+      {OUT_OF_SCOPE_VISIBLE && role === 'A2' && (
         <Box sx={{ mb: 3 }}>
           <Typography variant="h2">{tr('Mon CV académique')}</Typography>
           {cvFeedback && <Alert severity={cvFeedback.severity} sx={{ mb: 2 }}>{cvFeedback.message}</Alert>}
@@ -520,7 +523,7 @@ export function DashboardPage() {
       )}
 
 
-      {(role === 'A1' || role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
+      {OUT_OF_SCOPE_VISIBLE && (role === 'A1' || role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
         <Box sx={{ mb: 3 }}>
           <Typography variant="h2">{tr('Publications')}</Typography>
           {role === 'A2' && pubFeedback && <Alert severity={pubFeedback.severity}>{pubFeedback.message}</Alert>}
@@ -561,7 +564,7 @@ export function DashboardPage() {
         </Box>
       )}
 
-      {role === 'A2' && (
+      {OUT_OF_SCOPE_VISIBLE && role === 'A2' && (
         <Box sx={{ mb: 3 }}>
           <Typography variant="h2">{tr('Suivi des mémoires')}</Typography>
           {memoireFeedback && <Alert severity={memoireFeedback.severity}>{memoireFeedback.message}</Alert>}

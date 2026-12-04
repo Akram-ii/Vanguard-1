@@ -14,7 +14,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts tests/scheduling.test.ts"
+    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts tests/scheduling.test.ts tests/attendanceSheet.test.ts tests/thresholds.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -25,6 +25,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "html2pdf.js": "^0.14.0",
     "jspdf": "^4.2.1",
@@ -34,6 +35,7 @@
     "react-dom": "^19.1.0",
     "react-router-dom": "^6.30.0",
     "swagger-ui-express": "^5.0.1",
+    "web-push": "^3.6.7",
     "zod": "^3.24.0"
   },
   "devDependencies": {
@@ -46,6 +48,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/swagger-ui-express": "^4.1.7",
+    "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "tsx": "^4.19.0",

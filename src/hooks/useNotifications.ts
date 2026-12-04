@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Notification } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
 import { mapNotificationRow, supabase } from '../supabase';
+import { notifyInBrowser, syncBrowserNotifications } from '../push';
 
 export function useNotifications() {
   const { user } = useAuth();
@@ -17,6 +18,8 @@ export function useNotifications() {
 
     let active = true;
     setLoading(true);
+    // Appareil déjà autorisé : on le (ré)abonne aux notifications push pour cet utilisateur.
+    void syncBrowserNotifications();
 
     supabase
       .from('notifications')
@@ -46,6 +49,7 @@ export function useNotifications() {
           setNotifications((prev) =>
             [next, ...prev.filter((item) => item.id !== next.id)].slice(0, 30),
           );
+          notifyInBrowser(next);
         },
       )
       .on(

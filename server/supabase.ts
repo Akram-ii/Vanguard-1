@@ -43,6 +43,7 @@ export function mapUserProfile(row: Record<string, unknown>): UserProfile {
     departement: String(row.departement),
     faculte: String(row.faculte),
     grade: row.grade ? String(row.grade) : null,
+    email: row.email ? String(row.email) : null,
   };
 }
 
@@ -89,10 +90,18 @@ export function mapModule(row: Record<string, unknown>): Module {
   };
 }
 
+/** Repli tant que la migration 0019 (salles.type) n'est pas appliquée. */
+export function roomTypeFromCode(code: string): NonNullable<Room['type']> {
+  if (/^AMPHI/i.test(code)) return 'amphi';
+  if (/LAB/i.test(code)) return 'labo';
+  return 'td';
+}
+
 export function mapRoom(row: Record<string, unknown>): Room {
   return {
     code: String(row.code),
     batiment: String(row.batiment),
+    type: (row.type as Room['type']) || roomTypeFromCode(String(row.code)),
     capacite: Number(row.capacite),
     equipements: Array.isArray(row.equipements)
       ? row.equipements.map((item) => String(item))
@@ -126,6 +135,7 @@ export function mapSession(row: Record<string, unknown>): Session {
     publishedAt: row.published_at ? String(row.published_at) : undefined,
     appelClosAt: row.appel_clos_at ? String(row.appel_clos_at) : undefined,
     replacesSeanceId: row.replaces_seance_id ? String(row.replaces_seance_id) : undefined,
+    enseignantAbsent: (row.enseignant_absent as Session['enseignantAbsent']) || null,
   };
 }
 

@@ -6,6 +6,7 @@ import { canManageDepartment } from '../rbac.js';
 import { HttpError, overlaps } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
+import { emailUser, longDate } from './mailer.js';
 import { getAttributedRoomCodes, loadCalendarContext } from './settings.js';
 
 function mapEmd(row: Record<string, unknown>): Emd {
@@ -362,6 +363,15 @@ export async function cancelEmd(id: string, motif: string, actor: AuthUser): Pro
   const { data, error } = await supabase.from('emds').update({ statut: 'annulee' }).eq('id', id).select('*').single();
   if (error) throw new HttpError(500, error.message);
   const updated = mapEmd(data);
+  for (const uid of emd.surveillants) {
+    emailUser(uid, {
+      subject: `Surveillance annulée : ${emd.moduleIntitule} (${emd.jour})`,
+      heading: 'Une surveillance d’EMD est annulée',
+      message: `L’épreuve que vous deviez surveiller est annulée.${motif ? ` Motif : ${motif}` : ''}`,
+      details: [`${longDate(emd.jour)}, ${emd.creneau.debut}–${emd.creneau.fin} — ${emd.moduleIntitule} (${emd.sectionLabel}) — salle(s) ${emd.salles.join(', ')}`],
+      actionPath: '/emd',
+    });
+  }
   await notifyEmdAudience(updated, 'EMD annulé', `L’EMD « ${emd.moduleIntitule} » du ${emd.jour} (${emd.creneau.debut}) est annulé.${motif ? ` Motif : ${motif}` : ''}`);
   await writeAudit({ actor, action: 'EMD_ANNULE', entite: 'emd', entiteId: id, metadata: { motif } });
   return updated;
@@ -405,6 +415,21 @@ export async function publishEmds(semestre: string, actor: AuthUser): Promise<{ 
     .update({ statut: 'publiee', published_at: now })
     .in('id', drafts.map((e) => e.id));
   if (updError) throw new HttpError(500, updError.message);
+
+  // Convocation par e-mail : une par surveillant, avec toutes ses surveillances (date, horaire, salle, épreuve).
+  const bySurveillant = new Map<string, Emd[]>();
+  for (const emd of drafts) for (const uid of emd.surveillants) bySurveillant.set(uid, [...(bySurveillant.get(uid) || []), emd]);
+  for (const [uid, list] of bySurveillant) {
+    list.sort((a, b) => (a.jour + a.creneau.debut).localeCompare(b.jour + b.creneau.debut));
+    emailUser(uid, {
+      subject: `Convocation : ${list.length} surveillance(s) d’EMD`,
+      heading: 'Vous êtes convoqué(e) pour surveiller des examens',
+      message: `Le planning des EMD du ${departement} est publié. Vous êtes désigné(e) comme surveillant(e) pour ${list.length} épreuve(s). Merci de vous présenter 15 minutes avant le début.`,
+      details: list.map((e) => `${longDate(e.jour)}, ${e.creneau.debut}–${e.creneau.fin} — ${e.moduleIntitule} (${e.sectionLabel}) — salle(s) ${e.salles.join(', ')} — ${e.effectif} étudiants`),
+      actionLabel: 'Voir le planning des EMD',
+      actionPath: '/emd',
+    });
+  }
 
   let notified = 0;
   for (const emd of drafts) {

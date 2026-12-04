@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { NotificationType } from '../../shared/types.js';
 import { supabase } from '../supabase.js';
+import { sendPushToUser } from './push.js';
 
 export interface NotificationInput {
   type: NotificationType;
@@ -37,11 +38,13 @@ export async function notifyUser(
       },
       { onConflict: 'user_id,dedup_key', ignoreDuplicates: true },
     );
+    pushInBackground(uid, input, `${uid}_${deterministicId}`);
     return;
   }
 
+  const id = randomUUID();
   await supabase.from('notifications').insert({
-    id: randomUUID(),
+    id,
     user_id: uid,
     dedup_key: null,
     type: input.type,
@@ -51,6 +54,12 @@ export async function notifyUser(
     read_at: null,
     created_at: new Date().toISOString(),
   });
+  pushInBackground(uid, input, id);
+}
+
+/** Notification du navigateur, sans jamais retarder ni faire échouer l'action métier. */
+function pushInBackground(uid: string, input: NotificationInput, id: string): void {
+  void sendPushToUser(uid, { id, titre: input.titre, message: input.message, lien: input.lien, type: input.type }).catch(() => undefined);
 }
 
 export async function notifyN1Department(

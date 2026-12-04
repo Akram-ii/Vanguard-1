@@ -526,22 +526,22 @@ async function main(): Promise<void> {
   const groupL2G2 = groups.find((g) => g.id === 'G6')!;
 
   const rooms: Room[] = [
-    { code: 'A101', batiment: 'Bâtiment A', capacite: 40, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
-    { code: 'A102', batiment: 'Bâtiment A', capacite: 40, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
-    { code: 'B201', batiment: 'Bâtiment B', capacite: 35, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
-    { code: 'B202', batiment: 'Bâtiment B', capacite: 35, equipements: ['Tableau'], statut: 'disponible' },
-    { code: 'C301', batiment: 'Bâtiment C', capacite: 30, equipements: ['Tableau'], statut: 'disponible' },
-    { code: 'C302', batiment: 'Bâtiment C', capacite: 30, equipements: ['Tableau'], statut: 'disponible' },
-    { code: 'LAB-1', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
-    { code: 'LAB-2', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
-    { code: 'AMPHI-1', batiment: 'Bâtiment central', capacite: 120, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
-    { code: 'AMPHI-2', batiment: 'Bâtiment central', capacite: 100, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
-    { code: 'AMPHI-3', batiment: 'Bâtiment central', capacite: 80, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
-    { code: 'ENG-LAB-1', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau', 'Logiciels CAO'], statut: 'disponible' },
-    { code: 'ENG-LAB-2', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
-    { code: 'D101', batiment: 'Bâtiment ingénierie', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
-    { code: 'D102', batiment: 'Bâtiment ingénierie', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
-    { code: 'MAINT-1', batiment: 'Bâtiment A', capacite: 30, equipements: [], statut: 'maintenance' },
+    { code: 'A101', type: 'td', batiment: 'Bâtiment A', capacite: 40, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
+    { code: 'A102', type: 'td', batiment: 'Bâtiment A', capacite: 40, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
+    { code: 'B201', type: 'td', batiment: 'Bâtiment B', capacite: 35, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
+    { code: 'B202', type: 'td', batiment: 'Bâtiment B', capacite: 35, equipements: ['Tableau'], statut: 'disponible' },
+    { code: 'C301', type: 'td', batiment: 'Bâtiment C', capacite: 30, equipements: ['Tableau'], statut: 'disponible' },
+    { code: 'C302', type: 'td', batiment: 'Bâtiment C', capacite: 30, equipements: ['Tableau'], statut: 'disponible' },
+    { code: 'LAB-1', type: 'labo', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
+    { code: 'LAB-2', type: 'labo', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
+    { code: 'AMPHI-1', type: 'amphi', batiment: 'Bâtiment central', capacite: 120, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
+    { code: 'AMPHI-2', type: 'amphi', batiment: 'Bâtiment central', capacite: 100, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
+    { code: 'AMPHI-3', type: 'amphi', batiment: 'Bâtiment central', capacite: 80, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
+    { code: 'ENG-LAB-1', type: 'labo', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau', 'Logiciels CAO'], statut: 'disponible' },
+    { code: 'ENG-LAB-2', type: 'labo', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
+    { code: 'D101', type: 'td', batiment: 'Bâtiment ingénierie', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
+    { code: 'D102', type: 'td', batiment: 'Bâtiment ingénierie', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
+    { code: 'MAINT-1', type: 'td', batiment: 'Bâtiment A', capacite: 30, equipements: [], statut: 'maintenance' },
   ];
 
   // Jeu de données étendu : groupes, modules, salles et enseignants supplémentaires.
@@ -577,6 +577,23 @@ async function main(): Promise<void> {
     ...teacherDocs,
   ];
 
+  // E-mails : comptes de démo = adresse de connexion ; autres enseignants = adresse institutionnelle fictive.
+  const loginEmail = new Map<string, string>([
+    [demoStudentA.uid, 'etudiant.a@demo.local'],
+    [demoStudentB.uid, 'etudiant.b@demo.local'],
+    [demoStudentOther.uid, 'etudiant.autre@demo.local'],
+    [demoTeacher.uid, 'enseignant@demo.local'],
+    [demoTeacher2.uid, 'enseignant2@demo.local'],
+    [demoN1.uid, 'n1@demo.local'],
+    [demoN1Math.uid, 'n1.math@demo.local'],
+    [demoN1Genie.uid, 'n1.genie@demo.local'],
+    [demoN2.uid, 'doyen@demo.local'],
+    [demoAts.uid, 'ats@demo.local'],
+    [demoN3.uid, 'rectorat@demo.local'],
+  ]);
+  const institutional = (nom: string) =>
+    `${nom.replace(/^(Dr\.|Pr\.|M\.|Mme)\s+/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '')}@univ-annaba.dz`;
+  for (const u of userDocs) u.email = loginEmail.get(u.id) || institutional(u.nom);
   await upsertInChunks('users', userDocs, 'id');
 
   await upsertInChunks(
@@ -712,7 +729,7 @@ async function main(): Promise<void> {
     ...weeklySeed('L3A-G1-TD', modules[0], 'TD', groupById('G1'), demoTeacher.uid, 'Dr. Karim Haddad', 'A101', 1, '10:15', '11:45'),
     ...weeklySeed('L3A-G2-TP', modules[1], 'TP', groupById('G2'), demoTeacher2.uid, 'Dr. Leila Mansouri', 'LAB-1', 1, '10:15', '11:45'),
     ...weeklySeed('L3A-G2-TD', modules[2], 'TD', groupById('G2'), demoTeacher2.uid, 'Dr. Leila Mansouri', 'B202', 2, '10:00', '11:30'),
-    ...weeklySeed('L3B-M5-CM', modules[4], 'CM', groupById('G4'), 'ENS-04', 'Dr. Hana Zerrouki', 'B201', 3, '14:00', '15:30', 'L3 Informatique — Section B'),
+    ...weeklySeed('L3B-M5-CM', modules[4], 'CM', groupById('G4'), 'ENS-04', 'Dr. Hana Zerrouki', 'AMPHI-3', 3, '14:00', '15:30', 'L3 Informatique — Section B'),
     ...weeklySeed('M1M-M4-CM', modules[3], 'CM', groupById('G3'), 'ENS-03', 'Pr. Mourad Saidi', 'AMPHI-1', 0, '10:30', '12:00', 'M1 Mathématiques — Section A'),
     ...weeklySeed('M1M-M5-TD', modules[4], 'TD', groupById('G3'), 'ENS-04', 'Dr. Hana Zerrouki', 'C301', 2, '08:30', '10:00'),
     // Ingénieurs S7 — Groupe 1 et Groupe 2 (EDT S7 2026-2027)
@@ -856,6 +873,7 @@ async function main(): Promise<void> {
       created_at: s.createdAt,
       published_at: s.publishedAt || null,
       appel_clos_at: s.appelClosAt || null,
+      enseignant_absent: s.enseignantAbsent || null,
       appel_ouvert_at: s.appelClosAt ? new Date(`${s.jour}T${s.creneau.debut}:00`).toISOString() : null,
     })),
     'id',
@@ -879,14 +897,14 @@ async function main(): Promise<void> {
   const presences: Presence[] = [];
   pastSessions.forEach((session, sessionIndex) => {
     group1Students.forEach((student) => {
-      // RG-12 (seuil = 5 absences injustifiées) :
-      // - Sara Khelifi : 5 absences → en alerte (sort de la liste si son justificatif est accepté) ;
-      // - Étudiant G1 3 : 4 absences → une absence de plus à l'appel de démo déclenche l'alerte ;
-      // - Étudiant G1 4 : 3 absences → une absence de plus déclenche le préavis.
+      // RG-12 (seuil = 5 absences injustifiées : préavis à la 5e, alerte à la 6e) :
+      // - Sara Khelifi : 6 absences → en alerte (sort de la liste si son justificatif est accepté) ;
+      // - ETU-G1-03 : 5 absences → une de plus à l'appel de démo déclenche l'alerte ;
+      // - ETU-G1-04 : 4 absences → une de plus déclenche le préavis.
       const absencesByStudent: Record<string, number> = {
-        [studentB.id]: 5,
-        'ETU-G1-03': 4,
-        'ETU-G1-04': 3,
+        [studentB.id]: 6,
+        'ETU-G1-03': 5,
+        'ETU-G1-04': 4,
       };
       const absent = sessionIndex < (absencesByStudent[student.id] || 0);
       presences.push({
@@ -1206,7 +1224,7 @@ async function seedExtensions(ctx: {
   await upsertInChunks(
     'ponderations',
     departements.flatMap((departement) => [
-      { departement, type: 'CM', coefficient: 1.5 },
+      { departement, type: 'CM', coefficient: 1 },
       { departement, type: 'TD', coefficient: 1 },
       { departement, type: 'TP', coefficient: 0.75 },
     ]),
@@ -1307,7 +1325,16 @@ async function seedExtensions(ctx: {
     const rows: Record<string, unknown>[] = [];
     for (const [teacherId, units] of taughtBy) {
       if (deptOf.get(teacherId) !== departement || options.skipTeachers?.includes(teacherId)) continue;
-      const wishes = [...units, ...(options.extra?.[teacherId] || [])].filter((u) => !options.skipUnits?.includes(`${u.moduleId}:${u.type}`));
+      let wishes = [...units, ...(options.extra?.[teacherId] || [])].filter((u) => !options.skipUnits?.includes(`${u.moduleId}:${u.type}`));
+      // RG-17 : au moins 3 choix classés — on complète avec d'autres enseignements du département.
+      if (wishes.length < 3) {
+        const pool = [...taughtBy.entries()]
+          .filter(([other]) => deptOf.get(other) === departement && other !== teacherId)
+          .flatMap(([, list]) => list)
+          .filter((u) => !wishes.some((w) => w.moduleId === u.moduleId && w.type === u.type));
+        const unique = [...new Map(pool.map((u) => [`${u.moduleId}:${u.type}`, u])).values()].sort((a, b) => a.moduleId.localeCompare(b.moduleId));
+        wishes = [...wishes, ...unique.slice(0, 3 - wishes.length)];
+      }
       wishes.forEach((u, index) =>
         rows.push({
           campagne_id: campagneId,
@@ -1521,7 +1548,31 @@ async function validateDryRun(): Promise<void> {
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   const values = [...counts.values()];
-  console.log(`[dry-run] Seuils : ${values.filter((n) => n >= 5).length} en alerte (≥ 5), ${values.filter((n) => n === 4).length} au préavis (4).`);
+  console.log(`[dry-run] Seuils (RG-12) : ${values.filter((n) => n > 5).length} en alerte (> 5), ${values.filter((n) => n === 5).length} au préavis (= 5).`);
+
+  // RG-07 : capacité et type de salle de chaque série.
+  const roomsByCode = new Map((dryRows.salles || []).map((r) => [String(r.code), r]));
+  const sizeOf = new Map<string, number>();
+  for (const m of dryRows.groupe_etudiants || []) sizeOf.set(String(m.groupe_id), (sizeOf.get(String(m.groupe_id)) || 0) + 1);
+  const sectionGroups = new Map<string, string[]>();
+  for (const g of groups) sectionGroups.set(getSectionKey(g), [...(sectionGroups.get(getSectionKey(g)) || []), g.id]);
+  const rg07 = new Set<string>();
+  for (const x of sessions.filter((s) => s.id.startsWith('SEANCE-W-'))) {
+    const room = roomsByCode.get(x.salleCode);
+    if (!room) continue;
+    const g = groups.find((gr) => gr.id === x.groupeId);
+    const ids = x.type === 'CM' && g ? sectionGroups.get(getSectionKey(g)) || [x.groupeId] : [x.groupeId];
+    const size = ids.reduce((n, id) => n + (sizeOf.get(id) || 0), 0);
+    const t = String(room.type);
+    const okType = x.type === 'CM' ? t === 'amphi' || t === 'td' : x.type === 'TD' ? t === 'td' : t === 'tp' || t === 'labo';
+    const series = x.id.replace(/-\d+$/, '');
+    if (size > Number(room.capacite)) rg07.add(`${series} : ${size} étudiants pour ${room.code} (${room.capacite})`);
+    if (!okType) rg07.add(`${series} : ${x.type} en ${t} (${room.code})`);
+  }
+  const rg07List = [...rg07].slice(0, 10).map((line) => `  ${line}`);
+  console.log(`[dry-run] RG-07 capacité / type de salle : ${rg07.size}`);
+  if (rg07List.length) console.log(rg07List.join('\n'));
+  if (rg07.size) process.exitCode = 1;
   if (conflicts.length || emdIssues.length || duplicates) process.exitCode = 1;
 }
 

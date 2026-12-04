@@ -56,6 +56,9 @@ export function SessionCard({
               {dateLabel}
             </Typography>
             <StatusChip value={session.statut} />
+            {session.enseignantAbsent && (
+              <StatusChip value={session.enseignantAbsent === 'presume' ? 'absent_presume' : 'enseignant_absent'} />
+            )}
           </Stack>
         <Typography variant="h3">{session.moduleIntitule}</Typography>
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>

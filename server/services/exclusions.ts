@@ -6,6 +6,7 @@ import { fetchAllRows, mapGroup, mapModule, mapSession, supabase } from '../supa
 import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyN2Faculty, notifyUser } from './notifications.js';
+import { emailUser, longDate } from './mailer.js';
 import { computeRateSummary } from './rates.js';
 import { recordProgresTransmission } from './resilience.js';
 
@@ -109,7 +110,8 @@ async function computeExclusionCandidates(
       if (!held) continue;
       for (const student of group.etudiants) {
         const injustifiees = unjustified.get(`${group.id}|${mod.id}|${student.id}`) || 0;
-        if (injustifiees < mod.seuilAbsences) continue;
+        // RG-12 : alerte au-delà du seuil (6e absence pour un seuil de 5).
+        if (injustifiees <= mod.seuilAbsences) continue;
         if (existingCases.has(makeCaseId(student.id, mod.id))) continue;
         candidates.push({
           etudiantId: student.id,
@@ -415,6 +417,16 @@ export async function decideExclusion(params: {
     });
   }
 
+  emailUser(current.etudiantId, {
+    subject: decision === 'confirmee' ? `Décision officielle : exclusion de l’examen — ${current.moduleIntitule}` : `Exclusion non retenue — ${current.moduleIntitule}`,
+    heading: decision === 'confirmee' ? 'Exclusion de l’examen pour absentéisme' : 'La proposition d’exclusion est rejetée',
+    message:
+      decision === 'confirmee'
+        ? `Le doyen confirme votre exclusion de l’examen de ${current.moduleIntitule} pour absentéisme. Référence de vérification : ${verificationCode}.`
+        : `Le doyen a rejeté la proposition d’exclusion en ${current.moduleIntitule}.`,
+    details: [`Motif : ${motif.trim()}`],
+    actionPath: '/mes-absences',
+  });
   await Promise.all([
     notifyUser(
       current.etudiantId,

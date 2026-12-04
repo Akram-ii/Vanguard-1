@@ -241,11 +241,12 @@ router.get(
           .from('groupes')
           .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
           .eq('departement', user.departement || ''),
+        // Un enseignant peut intervenir dans plusieurs départements de la faculté.
         supabase
           .from('users')
           .select('*')
           .eq('profil', 'A2')
-          .eq('departement', user.departement || ''),
+          .eq('faculte', user.faculte || ''),
         supabase.from('salles').select('*'),
       ]);
       modules = (mods.data || []).map(mapModule);
@@ -538,11 +539,9 @@ router.get(
   asyncHandler(async (req, res) => {
     const justification = await getJustification(String(req.params.id));
     const user = req.user as AuthUser;
+    // Données personnelles (parfois médicales) : seuls l'étudiant et le chef de son département ouvrent le fichier.
     const allowed =
-      user.role === 'N3' ||
       (user.role === 'N1' && user.departement === justification.departement) ||
-      (user.role === 'N2' && user.faculte === justification.faculte) ||
-      (user.role === 'A2' && user.uid === justification.enseignantId) ||
       (user.role === 'A1' && user.uid === justification.etudiantId);
     if (!allowed) throw new HttpError(403, 'Accès au justificatif non autorisé.');
     const signedUrl = await createSignedUrl(
@@ -617,6 +616,19 @@ router.get(
       versionId,
     );
     res.redirect(302, signedUrl);
+  }),
+);
+
+router.post(
+  '/notifications/read-all',
+  asyncHandler(async (req, res) => {
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', req.user!.uid)
+      .is('read_at', null);
+    if (error) throw new HttpError(500, error.message);
+    res.json({ ok: true });
   }),
 );
 

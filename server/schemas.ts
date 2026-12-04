@@ -157,7 +157,7 @@ export const grilleSchema = z.object({
 });
 
 export const ponderationsSchema = z.object({
-  CM: z.number().positive().max(5),
+  CM: z.number().positive().max(5).optional().default(1),
   TD: z.number().positive().max(5),
   TP: z.number().positive().max(5),
 });
@@ -221,7 +221,7 @@ export const teacherAbsenceRespondSchema = z.object({
 });
 
 export const teacherAbsenceDecisionSchema = z.object({
-  decision: z.enum(['justifiee', 'injustifiee']),
+  decision: z.enum(['justifiee', 'injustifiee', 'levee']),
   motif: z.string().max(1000).default(''),
   action: z.enum(['aucune', 'remplacement', 'rattrapage']).default('aucune'),
   remplacantId: z.string().min(1).optional(),
@@ -237,6 +237,7 @@ export const detteChoiceSchema = z.object({ groupeId: z.string().min(1) });
 export const deptCampaignSchema = z.object({
   titre: z.string().min(3).max(120),
   semestre: z.string().min(1),
+  dateOuverture: isoDate.nullable().optional(),
   dateLimite: isoDate.nullable().optional(),
 });
 
@@ -251,10 +252,16 @@ export const ficheVoeuxSchema = z.object({
         contraintes: z.string().max(500).default(''),
       }),
     )
+    .min(3, 'RG-17 Au moins 3 choix classés.')
     .max(20),
+  indisponibles: z
+    .array(z.object({ jour: z.number().int().min(0).max(4), debut: hm, fin: hm }))
+    .max(30)
+    .default([]),
 });
 
 export const affectationAssignSchema = z.object({
   enseignantId: z.string().min(1).nullable().optional(),
   vacataireNom: z.string().max(120).nullable().optional(),
+  motif: z.string().max(500).nullable().optional(),
 });

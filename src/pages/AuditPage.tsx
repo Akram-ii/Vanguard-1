@@ -23,6 +23,7 @@ import { PageHeader } from '../components/PageHeader';
 import { BarChart, ChartHeader, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
+import { AuditDetails, auditActionLabel } from '../components/AuditDetails';
 
 export function AuditPage() {
   const { role } = useAuth();
@@ -254,20 +255,9 @@ export function AuditPage() {
                         {log.entite} · {log.entiteId}
                       </Typography>
                       {log.metadata && Object.keys(log.metadata).length > 0 && (
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{
-                            display: '-webkit-box',
-                            mt: 0.5,
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden',
-                            opacity: 0.8,
-                          }}
-                        >
-                          {JSON.stringify(log.metadata)}
-                        </Typography>
+                        <Box sx={{ mt: 0.75 }}>
+                          <AuditDetails metadata={log.metadata} compact />
+                        </Box>
                       )}
                     </Box>
                   );
@@ -291,16 +281,14 @@ export function AuditPage() {
                           {new Date(log.createdAt).toLocaleString(locale)}
                         </TableCell>
                         <TableCell>
-                          <Chip label={log.action} size="small" variant="outlined" color="primary" />
+                          <Chip label={tr(auditActionLabel(log.action))} size="small" variant="outlined" color="primary" />
                         </TableCell>
                         <TableCell>{log.acteurNom}</TableCell>
                         <TableCell>
                           {log.entite} · {log.entiteId}
                         </TableCell>
                         <TableCell>
-                          <Typography variant="caption" color="text.secondary">
-                            {JSON.stringify(log.metadata || {})}
-                          </Typography>
+                          <AuditDetails metadata={log.metadata} />
                         </TableCell>
                       </TableRow>
                     ))}

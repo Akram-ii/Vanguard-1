@@ -10,12 +10,9 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import ListItemText from '@mui/material/ListItemText';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { Emd, EmdConflict, GrilleHoraire, Group, Module, Room, UserProfile } from '../../shared/types';
 import { buildSectionsCatalog } from '../../shared/timetable';
@@ -24,6 +21,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { SEMESTER } from '../constants';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
+import { LiveBadge } from '../components/LiveBadge';
+import { ResponsiveList } from '../components/ResponsiveList';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 
@@ -58,6 +57,8 @@ export function EmdPage() {
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<EmdConflict[]>([]);
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<'calendrier' | 'liste'>('calendrier');
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const isN1 = role === 'N1';
 
   const [form, setForm] = useState({
@@ -74,6 +75,7 @@ export function EmdPage() {
   const load = useCallback(async () => {
     try {
       setEmds(await apiFetch<Emd[]>(`/emds?semestre=${encodeURIComponent(SEMESTER)}`));
+      setUpdatedAt(new Date());
     } catch (err) {
       setError(err instanceof Error ? err.message : tr('Planning indisponible.'));
     }
@@ -162,6 +164,11 @@ export function EmdPage() {
   }
 
   const drafts = emds.filter((e) => e.statut === 'brouillon').length;
+  const byDay = useMemo(() => {
+    const map = new Map<string, Emd[]>();
+    for (const e of emds) map.set(e.jour, [...(map.get(e.jour) || []), e]);
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [emds]);
   const fmt = (iso: string) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -293,59 +300,86 @@ export function EmdPage() {
 
       <Card variant="outlined">
         <CardContent>
-          <Typography variant="h3" sx={{ mb: 2 }}>{tr('Planning des EMD')}</Typography>
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1.5} sx={{ mb: 2 }}>
+            <Box>
+              <Typography variant="h3">{tr('Planning des EMD')}</Typography>
+              <LiveBadge updatedAt={updatedAt} />
+            </Box>
+            <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v: 'calendrier' | 'liste' | null) => v && setView(v)} aria-label={tr('Affichage')}>
+              <ToggleButton value="calendrier">{tr('Calendrier')}</ToggleButton>
+              <ToggleButton value="liste">{tr('Liste')}</ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
           {!emds.length ? (
             <Typography color="text.secondary">{tr('Aucun EMD programmé.')}</Typography>
-          ) : (
-            <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{tr('Date')}</TableCell>
-                    <TableCell>{tr('Horaire')}</TableCell>
-                    <TableCell>{tr('Module')}</TableCell>
-                    <TableCell>{tr('Section')}</TableCell>
-                    <TableCell>{tr('Salles')}</TableCell>
-                    <TableCell>{tr('Surveillants')}</TableCell>
-                    <TableCell>{tr('Statut')}</TableCell>
-                    {isN1 && <TableCell />}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {emds.map((emd) => (
-                    <TableRow key={emd.id}>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmt(emd.jour)}</TableCell>
-                      <TableCell>{emd.creneau.debut}–{emd.creneau.fin}</TableCell>
-                      <TableCell>{emd.moduleIntitule}</TableCell>
-                      <TableCell>{emd.sectionLabel}</TableCell>
-                      <TableCell>
-                        {emd.salles.join(', ')}
-                        <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>
-                          {emd.capacite} {tr('places')} / {emd.effectif} {tr('étudiants')}
+          ) : view === 'calendrier' ? (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(auto-fill, minmax(230px, 1fr))' }, gap: 1.5 }}>
+              {byDay.map(([jour, list]) => (
+                <Box key={jour} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
+                  <Box sx={{ px: 1.5, py: 1, bgcolor: 'action.hover', borderBottom: 1, borderColor: 'divider' }}>
+                    <Typography sx={{ fontWeight: 600, textTransform: 'capitalize' }}>{fmt(jour)}</Typography>
+                    <Typography color="text.secondary" sx={{ fontSize: '0.78rem' }}>{list.length} {tr('épreuve(s)')}</Typography>
+                  </Box>
+                  <Stack spacing={1} sx={{ p: 1.25 }}>
+                    {list.map((emd) => (
+                      <Box
+                        key={emd.id}
+                        sx={{
+                          borderInlineStart: '4px solid',
+                          borderColor: emd.statut === 'publiee' ? 'success.main' : emd.statut === 'annulee' ? 'error.main' : 'warning.main',
+                          pl: 1.25,
+                          py: 0.5,
+                          opacity: emd.statut === 'annulee' ? 0.6 : 1,
+                        }}
+                      >
+                        <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                          {emd.creneau.debut}–{emd.creneau.fin} · {emd.salles.join(', ')}
                         </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                          {emd.surveillantsNoms.map((n) => (
-                            <Chip key={n} size="small" label={n} variant="outlined" />
-                          ))}
-                        </Stack>
-                      </TableCell>
-                      <TableCell><StatusChip value={emd.statut} /></TableCell>
-                      {isN1 && (
-                        <TableCell>
-                          {emd.statut !== 'annulee' && (
-                            <Button size="small" color="error" onClick={() => void remove(emd)}>
-                              {tr(emd.statut === 'brouillon' ? 'Supprimer' : 'Annuler')}
-                            </Button>
-                          )}
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                        <Typography sx={{ fontWeight: 600, fontSize: '0.9rem', textDecoration: emd.statut === 'annulee' ? 'line-through' : 'none' }}>
+                          {emd.moduleIntitule}
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.8rem' }}>{emd.sectionLabel}</Typography>
+                        {emd.statut !== 'publiee' && <StatusChip value={emd.statut} />}
+                      </Box>
+                    ))}
+                  </Stack>
+                </Box>
+              ))}
             </Box>
+          ) : (
+            <ResponsiveList
+              rows={emds}
+              getKey={(e) => e.id}
+              actions={
+                isN1
+                  ? (emd) =>
+                      emd.statut !== 'annulee' ? (
+                        <Button size="small" color="error" onClick={() => void remove(emd)}>
+                          {tr(emd.statut === 'brouillon' ? 'Supprimer' : 'Annuler')}
+                        </Button>
+                      ) : null
+                  : undefined
+              }
+              columns={[
+                { key: 'module', label: tr('Module'), primary: true, render: (e) => e.moduleIntitule },
+                { key: 'date', label: tr('Date'), render: (e) => <span style={{ whiteSpace: 'nowrap' }}>{fmt(e.jour)}</span> },
+                { key: 'horaire', label: tr('Horaire'), render: (e) => `${e.creneau.debut}–${e.creneau.fin}` },
+                { key: 'section', label: tr('Section'), render: (e) => e.sectionLabel },
+                { key: 'salles', label: tr('Salles'), render: (e) => `${e.salles.join(', ')} (${e.capacite} ${tr('places')} / ${e.effectif})` },
+                {
+                  key: 'surv',
+                  label: tr('Surveillants'),
+                  render: (e) => (
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                      {e.surveillantsNoms.map((n) => (
+                        <Chip key={n} size="small" label={n} variant="outlined" />
+                      ))}
+                    </Stack>
+                  ),
+                },
+                { key: 'statut', label: tr('Statut'), render: (e) => <StatusChip value={e.statut} /> },
+              ]}
+            />
           )}
         </CardContent>
       </Card>

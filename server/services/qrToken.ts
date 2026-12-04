@@ -13,7 +13,7 @@ export interface QrPayload {
  * testable sans redémarrer le module.
  */
 export function getQrTtlSeconds(): number {
-  return Number(process.env.QR_TOKEN_TTL_SECONDS || 90);
+  return Number(process.env.QR_TOKEN_TTL_SECONDS || 20); // RG-10 : renouvelé toutes les 20 s
 }
 
 function secret(): string {

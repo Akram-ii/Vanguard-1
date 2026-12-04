@@ -28,19 +28,23 @@ export const DEPT_GENIE = "Département d'Ingénieurs";
 // Grille horaire et calendrier universitaire 2026-2027
 // ---------------------------------------------------------------------------
 
+/** RG-02 : grille normale par défaut du CDC (6 créneaux de 1 h 30, pause 12:50–13:00). */
 export const GRID_NORMALE: TimeSlot[] = [
-  { debut: '08:30', fin: '10:00' },
-  { debut: '10:15', fin: '11:45' },
-  { debut: '12:00', fin: '13:30' },
-  { debut: '14:00', fin: '15:30' },
-  { debut: '15:45', fin: '17:15' },
+  { debut: '08:00', fin: '09:30' },
+  { debut: '09:40', fin: '11:10' },
+  { debut: '11:20', fin: '12:50' },
+  { debut: '13:00', fin: '14:30' },
+  { debut: '14:40', fin: '16:10' },
+  { debut: '16:20', fin: '17:50' },
 ];
+/** Grille Ramadan de démonstration (6 créneaux d'une heure, même rang que la grille normale). */
 export const GRID_RAMADAN: TimeSlot[] = [
   { debut: '08:30', fin: '09:30' },
   { debut: '09:40', fin: '10:40' },
   { debut: '10:50', fin: '11:50' },
-  { debut: '12:10', fin: '13:10' },
-  { debut: '13:20', fin: '14:20' },
+  { debut: '12:00', fin: '13:00' },
+  { debut: '13:10', fin: '14:10' },
+  { debut: '14:20', fin: '15:20' },
 ];
 
 export interface SeedPeriod {
@@ -197,13 +201,13 @@ export function buildBulkCatalog(): BulkCatalog {
       mod('ENG-M4', 'Cloud & DevOps', 'Ingénieur', 21, 0, 21, DEPT_GENIE, 'Génie'),
     ],
     rooms: [
-      { code: 'AMPHI-4', batiment: 'Bâtiment central', capacite: 150, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
-      { code: 'B203', batiment: 'Bâtiment B', capacite: 35, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
-      { code: 'C303', batiment: 'Bâtiment C', capacite: 32, equipements: ['Tableau'], statut: 'disponible' },
-      { code: 'E101', batiment: 'Bâtiment E', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
-      { code: 'E102', batiment: 'Bâtiment E', capacite: 40, equipements: ['Tableau'], statut: 'disponible' },
-      { code: 'LAB-3', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
-      { code: 'ENG-LAB-3', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau', 'Cloud'], statut: 'disponible' },
+      { code: 'AMPHI-4', batiment: 'Bâtiment central', type: 'amphi', capacite: 150, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
+      { code: 'B203', type: 'td', batiment: 'Bâtiment B', capacite: 35, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
+      { code: 'C303', type: 'td', batiment: 'Bâtiment C', capacite: 32, equipements: ['Tableau'], statut: 'disponible' },
+      { code: 'E101', type: 'td', batiment: 'Bâtiment E', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
+      { code: 'E102', type: 'td', batiment: 'Bâtiment E', capacite: 40, equipements: ['Tableau'], statut: 'disponible' },
+      { code: 'LAB-3', type: 'labo', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
+      { code: 'ENG-LAB-3', type: 'labo', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau', 'Cloud'], statut: 'disponible' },
     ],
     teachers: [
       teacher('ENS-09', 'Dr. Amel Bouzid', DEPT_INFO, 'MCB'),
@@ -322,7 +326,7 @@ export function bulkNeeds(): WeeklyNeed[] {
   ];
 }
 
-const SLOT_ORDER = [0, 1, 3, 4, 2];
+const SLOT_ORDER = [0, 1, 3, 4, 2, 5];
 
 function roomKind(code: string): 'amphi' | 'lab' | 'salle' {
   if (code.startsWith('AMPHI')) return 'amphi';
@@ -468,8 +472,8 @@ const JUSTIF_REASONS = ['Certificat médical', 'Convocation administrative', 'D�
 
 /**
  * Appels de l'historique. Dans chaque groupe :
- * - le 8e étudiant atteint le seuil (5 absences) dans un module, avec un justificatif en attente ;
- * - le 13e est à 4 absences (une de plus déclenche l'alerte) ;
+ * - le 8e étudiant dépasse le seuil (6 absences) dans un module, avec un justificatif en attente ;
+ * - le 13e est au seuil (5 absences : préavis, une de plus déclenche l'alerte) ;
  * - le 16e a 2 absences justifiées et acceptées ; le 21e un justificatif refusé ;
  * - les autres ont au plus 2 absences aléatoires par module. Les comptes de démo ne sont pas touchés.
  */
@@ -498,8 +502,9 @@ export function buildHistoryAttendance(params: {
       const student = group.etudiants[index];
       if (student && !params.protectedStudentIds.has(student.id)) forced.set(student.id, { count: Math.min(count, focusSessions.length), profile });
     };
-    pick(7, 5, 'alerte');
-    pick(12, 4, 'preavis');
+    // RG-12 : préavis à la 5e absence (seuil atteint), alerte à la 6e (seuil dépassé).
+    pick(7, 6, 'alerte');
+    pick(12, 5, 'preavis');
     pick(15, 2, 'justifie');
     pick(20, 1, 'refuse');
 
@@ -613,8 +618,10 @@ export function planTeacherAbsences(params: {
       session.enseignantId = remplacant.id;
       session.enseignantNom = remplacant.nom;
     } else {
+      // AE-04 : séance annulée, visible comme telle par les étudiants.
       session.statut = 'annulee';
       session.appelClosAt = undefined;
+      session.enseignantAbsent = sc.statut === 'presumee' || sc.statut === 'regularisee' ? 'presume' : 'confirme';
     }
     rows.push({
       enseignant_id: original.id,

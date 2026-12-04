@@ -26,6 +26,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import PublishIcon from '@mui/icons-material/Publish';
+import RuleIcon from '@mui/icons-material/Rule';
 import type {
   Group,
   RattrapageRequest,
@@ -44,6 +45,7 @@ import { PageHeader } from '../components/PageHeader';
 import { SemesterTimetable } from '../components/SemesterTimetable';
 import { TimetableCalendar } from '../components/TimetableCalendar';
 import { SessionDialog } from '../components/SessionDialog';
+import { ConflictReportDialog } from '../components/ConflictReportDialog';
 import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
 import { SEMESTER, SEMESTER_LABEL } from '../constants';
@@ -166,6 +168,7 @@ export function TimetablePage() {
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<{
     message: string;
     severity: 'success' | 'error' | 'warning';
@@ -235,14 +238,15 @@ export function TimetablePage() {
         );
         if (motif === null) return;
         try {
-          const result = await apiFetch<{ notified: number }>(`/sessions/${session.id}/move`, {
+          const result = await apiFetch<{ notified: number; session: Session }>(`/sessions/${session.id}/move`, {
             method: 'POST',
             body: JSON.stringify({ jour, creneau: { debut: creneau.debut, fin: creneau.fin }, motif: motif || undefined }),
           });
           refetch();
+          const warnings = result.session.warnings || [];
           setSnackbar({
-            message: `${tr('Séance déplacée')} : ${result.notified} ${tr('personne(s) notifiée(s).')}`,
-            severity: 'success',
+            message: `${tr('Séance déplacée')} : ${result.notified} ${tr('personne(s) notifiée(s).')}${warnings.length ? ` ${tr('Avertissement')} : ${warnings.join(' · ')}` : ''}`,
+            severity: warnings.length ? 'warning' : 'success',
           });
         } catch (err) {
           const details = err instanceof ApiError ? (err.details as { conflicts?: { message: string }[] } | undefined) : undefined;
@@ -574,6 +578,9 @@ export function TimetablePage() {
                 >
                   {tr('Nouvelle séance')}
                 </Button>
+                <Button variant="outlined" color="warning" startIcon={<RuleIcon />} onClick={() => setReportOpen(true)}>
+                  {tr('Rapport de conflits')}
+                </Button>
                 <Button
                   variant="contained"
                   startIcon={<PublishIcon />}
@@ -835,17 +842,23 @@ export function TimetablePage() {
           setEditingSession(null);
         }}
         onDeleteDraft={(session) => setDeleteTarget(session)}
-        onCreated={(mode) => {
+        onCreated={(mode, warnings) => {
           refetch();
-          setSnackbar({
-            message:
-              mode === 'edit'
-                ? tr('Brouillon mis à jour.')
-                : tr('Brouillon créé. Publiez l’EDT pour le rendre visible.'),
-            severity: 'success',
-          });
+          setSnackbar(
+            warnings?.length
+              ? { message: `${tr('Enregistré avec avertissement')} : ${warnings.join(' · ')}`, severity: 'warning' }
+              : {
+                  message:
+                    mode === 'edit'
+                      ? tr('Brouillon mis à jour.')
+                      : tr('Brouillon créé. Publiez l’EDT pour le rendre visible.'),
+                  severity: 'success',
+                },
+          );
         }}
       />
+
+      <ConflictReportDialog open={reportOpen} onClose={() => setReportOpen(false)} onPublish={() => void publish()} />
 
       <Dialog
         open={Boolean(deleteTarget)}

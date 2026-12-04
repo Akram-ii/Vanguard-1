@@ -135,7 +135,7 @@ export function StudentAbsencesPage() {
             <CardContent>
               <ChartHeader
                 title={tr('Absences injustifiées et seuil')}
-                subtitle={tr('Le repère sombre indique le seuil d’alerte (en nombre d’absences). Orange : une absence de plus déclenche l’alerte.')}
+                subtitle={tr('Le repère sombre indique le maximum d’absences injustifiées autorisé. Orange : maximum atteint (préavis) ; rouge : dépassé (alerte).')}
                 action={
                   <Chip
                     label={`${data?.summaries.filter((summary) => summary.alerte).length || 0} ${tr('alerte(s)')}`}
@@ -200,11 +200,11 @@ export function StudentAbsencesPage() {
                 <Box>
                   <Typography variant="h3">{summary.moduleIntitule}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {summary.moduleId} · {summary.comptee === false ? tr('matière non comptée') : `${tr('seuil')} ${summary.seuil} ${tr('absences')}`}
+                    {summary.moduleId} · {summary.comptee === false ? tr('matière non comptée') : `${tr('maximum autorisé')} ${summary.seuil} ${tr('absences')}`}
                   </Typography>
                 </Box>
                 {summary.alerte ? (
-                  <Chip label={tr('Seuil atteint')} color="error" size="small" />
+                  <Chip label={tr('Seuil dépassé')} color="error" size="small" />
                 ) : summary.preavis ? (
                   <Chip label={tr('Préavis')} color="warning" size="small" />
                 ) : (

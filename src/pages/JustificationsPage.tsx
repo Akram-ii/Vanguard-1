@@ -867,7 +867,7 @@ export function JustificationsPage() {
                           label: row.etudiantNom,
                           value: row.injustifiees,
                           marker: row.seuil,
-                          color: row.alerte ? chartPalette.red : row.injustifiees === row.seuil - 1 ? chartPalette.amber : chartPalette.green,
+                          color: row.alerte ? chartPalette.red : row.injustifiees === row.seuil ? chartPalette.amber : chartPalette.green,
                           hint: `${row.etudiantNom} : ${row.injustifiees} ${tr('absence(s) injustifiée(s)')} (${tr('seuil')} ${row.seuil})`,
                         }))}
                         unit=""
@@ -932,7 +932,7 @@ export function JustificationsPage() {
                         <Typography variant="h3">{c.etudiantNom}</Typography>
                         <Typography variant="body2" color="text.secondary">
                           {c.moduleIntitule} ({c.groupeLibelle}) · {c.absencesInjustifiees} / {c.seancesTenues} {tr('séances')} (
-                          {c.absencesInjustifiees} ≥ {tr('seuil')} {formatSeuil(c.seuil)})
+                          {c.absencesInjustifiees} &gt; {tr('seuil')} {formatSeuil(c.seuil)})
                         </Typography>
                       </Box>
                       {role === 'N1' && (

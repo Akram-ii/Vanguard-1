@@ -9,11 +9,6 @@ import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import type { DetteOption, InscriptionDette, Module } from '../../shared/types';
@@ -22,6 +17,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { SEMESTER } from '../constants';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
+import { ResponsiveList } from '../components/ResponsiveList';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 
 interface StudentOption {
@@ -121,6 +118,8 @@ export function DettesPage() {
     }
   }, [load, isN1, claims?.departement]);
 
+  useRealtimeTableSync(['inscriptions_dettes'], () => void load());
+
   const studentGroupLevel = useMemo(() => student?.groupeLibelle.split(' ')[0], [student]);
 
   async function register() {
@@ -218,41 +217,19 @@ export function DettesPage() {
       ) : (
         <Card variant="outlined">
           <CardContent>
-            <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{tr('Étudiant')}</TableCell>
-                    <TableCell>{tr('Groupe d’origine')}</TableCell>
-                    <TableCell>{tr('Module en dette')}</TableCell>
-                    <TableCell>{tr('Groupe de dette')}</TableCell>
-                    <TableCell>{tr('Statut')}</TableCell>
-                    {isN1 && <TableCell />}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {dettes.map((d) => (
-                    <TableRow key={d.id}>
-                      <TableCell>{d.etudiantNom}</TableCell>
-                      <TableCell>{d.groupeOrigineId}</TableCell>
-                      <TableCell>{d.moduleIntitule}</TableCell>
-                      <TableCell>{d.groupeDetteId || '—'}</TableCell>
-                      <TableCell><StatusChip value={d.statut} /></TableCell>
-                      {isN1 && (
-                        <TableCell>
-                          <Button size="small" color="error" onClick={() => void remove(d)}>{tr('Retirer')}</Button>
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
-                  {!dettes.length && (
-                    <TableRow>
-                      <TableCell colSpan={6}>{tr('Aucun étudiant endetté.')}</TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </Box>
+            <ResponsiveList
+              rows={dettes}
+              getKey={(d) => d.id}
+              empty={tr('Aucun étudiant endetté.')}
+              actions={isN1 ? (d) => <Button size="small" color="error" onClick={() => void remove(d)}>{tr('Retirer')}</Button> : undefined}
+              columns={[
+                { key: 'etu', label: tr('Étudiant'), primary: true, render: (d) => d.etudiantNom },
+                { key: 'orig', label: tr('Groupe d’origine'), render: (d) => d.groupeOrigineId },
+                { key: 'mod', label: tr('Module en dette'), render: (d) => d.moduleIntitule },
+                { key: 'grp', label: tr('Groupe de dette'), render: (d) => d.groupeDetteId || '—' },
+                { key: 'statut', label: tr('Statut'), render: (d) => <StatusChip value={d.statut} /> },
+              ]}
+            />
           </CardContent>
         </Card>
       )}

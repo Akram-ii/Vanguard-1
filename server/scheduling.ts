@@ -53,6 +53,20 @@ export function resolveSlotForDate(params: {
     );
   }
   if (index === -1) {
+    // Glisser-déposer : on aligne sur le créneau de la grille dont le début est le plus proche (≤ 45 min).
+    const toMin = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+    let best = -1;
+    let bestGap = Infinity;
+    normale.creneaux.forEach((slot, i) => {
+      const gap = Math.abs(toMin(slot.debut) - toMin(creneau.debut));
+      if (gap < bestGap) {
+        best = i;
+        bestGap = gap;
+      }
+    });
+    if (best >= 0 && bestGap <= 45) index = best;
+  }
+  if (index === -1) {
     const allowed = normale.creneaux.map((s) => `${s.debut}–${s.fin}`).join(', ');
     throw new HttpError(422, `Le créneau ${creneau.debut}–${creneau.fin} ne fait pas partie de la grille horaire du département (${allowed}).`);
   }

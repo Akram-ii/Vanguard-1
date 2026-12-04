@@ -105,3 +105,74 @@ export function drawTable(
   for (const row of params.rows) drawRow(row, false);
   return y;
 }
+
+/**
+ * Grille hebdomadaire (jours × créneaux de la grille horaire), une cellule = lignes de texte.
+ * Utilisée par les éditions D-01, D-03 et D-04.
+ */
+export function drawWeekGrid(
+  pdf: jsPDF,
+  params: {
+    x: number;
+    y: number;
+    width: number;
+    days: string[];
+    slots: { debut: string; fin: string }[];
+    cell: (day: number, slot: number) => string[] | null;
+    fontSize?: number;
+    emptyLabel?: string;
+  },
+): number {
+  const { x, width, days, slots } = params;
+  const fontSize = params.fontSize ?? 7;
+  const lineH = fontSize * 0.42;
+  const firstCol = 20;
+  const colW = (width - firstCol) / Math.max(1, slots.length);
+  let y = params.y;
+  // En-tête : créneaux
+  pdf.setFillColor(238, 241, 246);
+  pdf.rect(x, y, width, 8, 'F');
+  pdf.setDrawColor(213, 220, 230);
+  pdf.setLineWidth(0.2);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(fontSize + 0.5);
+  pdf.setTextColor(17, 24, 39);
+  slots.forEach((s, i) => {
+    pdf.text(`${s.debut}-${s.fin}`, x + firstCol + i * colW + colW / 2, y + 5.2, { align: 'center' });
+    pdf.rect(x + firstCol + i * colW, y, colW, 8);
+  });
+  pdf.rect(x, y, firstCol, 8);
+  y += 8;
+  days.forEach((day, d) => {
+    const contents = slots.map((_, i) => params.cell(d, i));
+    const wrapped = contents.map((lines) =>
+      lines ? lines.flatMap((l) => pdf.splitTextToSize(pdfText(l), colW - 2) as string[]) : [],
+    );
+    const rowH = Math.max(12, Math.max(...wrapped.map((w) => w.length)) * lineH + 3);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(fontSize + 0.5);
+    pdf.rect(x, y, firstCol, rowH);
+    pdf.text(pdfText(day), x + 1.5, y + 5);
+    wrapped.forEach((lines, i) => {
+      const cx = x + firstCol + i * colW;
+      if (lines.length) {
+        pdf.setFillColor(240, 249, 255);
+        pdf.rect(cx, y, colW, rowH, 'F');
+      }
+      pdf.rect(cx, y, colW, rowH);
+      if (lines.length) {
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(fontSize);
+        pdf.text(lines, cx + 1, y + lineH + 0.8);
+      } else if (params.emptyLabel) {
+        pdf.setFont('helvetica', 'italic');
+        pdf.setFontSize(fontSize - 0.5);
+        pdf.setTextColor(150, 160, 175);
+        pdf.text(params.emptyLabel, cx + colW / 2, y + rowH / 2 + 1, { align: 'center' });
+        pdf.setTextColor(17, 24, 39);
+      }
+    });
+    y += rowH;
+  });
+  return y;
+}

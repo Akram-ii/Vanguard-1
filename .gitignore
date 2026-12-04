@@ -10,3 +10,4 @@ server/uploads/resources/*
 *.log
 secrets/
 serviceAccount*.json
+server/.vapid.json

@@ -581,6 +581,7 @@ export function TimetableCalendar({
                                 }}
                               >
                                 {session.enseignantNom}
+                                {session.enseignantAbsent ? ` · ${tr(session.enseignantAbsent === 'presume' ? 'absent présumé' : 'absent')}` : ''}
                               </Typography>
                             </>
                           )}
@@ -790,6 +791,7 @@ export function TimetableCalendar({
                               <PersonOutlineIcon sx={{ fontSize: 13 }} />
                               <Typography variant="caption" noWrap>
                                 {session.enseignantNom}
+                                {session.enseignantAbsent ? ` · ${tr(session.enseignantAbsent === 'presume' ? 'absent présumé' : 'absent')}` : ''}
                               </Typography>
                             </Stack>
                           </Box>
@@ -849,6 +851,13 @@ export function TimetableCalendar({
                       />
                     )}
                     <StatusChip value={selected.statut} />
+                    {selected.enseignantAbsent && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        label={tr(selected.enseignantAbsent === 'presume' ? 'Enseignant absent présumé' : 'Enseignant absent')}
+                      />
+                    )}
                   </Stack>
                 </Box>
               </Stack>

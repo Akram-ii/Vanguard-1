@@ -15,6 +15,7 @@ export interface UserProfile {
   departement: string;
   faculte: string;
   grade?: string | null;
+  email?: string | null;
 }
 
 export interface StudentRef {
@@ -51,9 +52,13 @@ export interface Module {
   specialite: string;
 }
 
+export type RoomType = 'amphi' | 'td' | 'tp' | 'labo';
+
 export interface Room {
   code: string;
   batiment: string;
+  /** RG-07 : amphi (CM), salle de TD, salle de TP ou laboratoire. */
+  type?: RoomType;
   capacite: number;
   equipements: string[];
   statut: 'disponible' | 'maintenance';
@@ -91,6 +96,10 @@ export interface Session {
   sectionGroupIds?: string[];
   isWeekly?: boolean;
   seriesId?: string;
+  /** RG-08 : avertissements non bloquants renvoyés à l'enregistrement. */
+  warnings?: string[];
+  /** AE-02 / AE-04 : enseignant absent présumé ou absence confirmée. */
+  enseignantAbsent?: 'presume' | 'confirme' | null;
 }
 
 export interface Presence {
@@ -553,6 +562,7 @@ export type AbsenceEnseignantStatut =
   | 'regularisee'
   | 'justifiee'
   | 'injustifiee'
+  | 'levee'
   | 'annulee';
 
 export interface AbsenceEnseignant {
@@ -621,6 +631,7 @@ export interface VoeuCampaignDept {
   departement: string;
   semestre: string;
   dateLimite?: string | null;
+  dateOuverture?: string | null;
   statut: VoeuCampaignStatut;
   affectationStatut: 'aucune' | 'proposee' | 'validee';
   relanceAt?: string | null;

@@ -18,6 +18,9 @@ import { EmdPage } from './pages/EmdPage';
 import { TeacherAbsencesPage } from './pages/TeacherAbsencesPage';
 import { DettesPage } from './pages/DettesPage';
 import { EditionsPage } from './pages/EditionsPage';
+import { StatsPage } from './pages/StatsPage';
+import { ChargesPage } from './pages/ChargesPage';
+import { CalendarPage } from './pages/CalendarPage';
 
 export default function App() {
   const { user, claims, loading, error } = useAuth();
@@ -55,6 +58,9 @@ export default function App() {
         <Route path="absences-enseignants" element={<TeacherAbsencesPage />} />
         <Route path="dettes" element={<DettesPage />} />
         <Route path="editions" element={<EditionsPage />} />
+        <Route path="statistiques" element={<StatsPage />} />
+        <Route path="charges" element={<ChargesPage />} />
+        <Route path="calendrier" element={<CalendarPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

@@ -11,11 +11,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -26,6 +21,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
 import { StatCard } from '../components/charts';
+import { ResponsiveList } from '../components/ResponsiveList';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 
@@ -44,7 +40,7 @@ function DecisionDialog({
   onDone: (message: string) => void;
 }) {
   const { tr } = useI18n();
-  const [decision, setDecision] = useState<'justifiee' | 'injustifiee'>(absence.motif ? 'justifiee' : 'injustifiee');
+  const [decision, setDecision] = useState<'justifiee' | 'injustifiee' | 'levee'>(absence.motif ? 'justifiee' : 'injustifiee');
   const [action, setAction] = useState<'aucune' | 'remplacement' | 'rattrapage'>('remplacement');
   const [motif, setMotif] = useState('');
   const [remplacantId, setRemplacantId] = useState('');
@@ -67,7 +63,12 @@ function DecisionDialog({
     try {
       await apiFetch(`/teacher-absences/${absence.id}/decision`, {
         method: 'POST',
-        body: JSON.stringify({ decision, motif, action, remplacantId: action === 'remplacement' ? remplacantId : undefined }),
+        body: JSON.stringify({
+          decision,
+          motif,
+          action: decision === 'levee' ? 'aucune' : action,
+          remplacantId: decision !== 'levee' && action === 'remplacement' ? remplacantId : undefined,
+        }),
       });
       onDone(
         action === 'remplacement'
@@ -98,13 +99,19 @@ function DecisionDialog({
           <ToggleButtonGroup exclusive value={decision} onChange={(_, v) => v && setDecision(v)} size="small">
             <ToggleButton value="justifiee">{tr('Justifiée')}</ToggleButton>
             <ToggleButton value="injustifiee">{tr('Non justifiée')}</ToggleButton>
+            <ToggleButton value="levee">{tr('Lever l’absence')}</ToggleButton>
           </ToggleButtonGroup>
+          {decision === 'levee' && (
+            <Alert severity="info">{tr('L’enseignant était présent : la séance est rétablie et l’absence n’est pas comptée.')}</Alert>
+          )}
+          {decision !== 'levee' && (
           <TextField select size="small" label={tr('Suite donnée')} value={action} onChange={(e) => setAction(e.target.value as typeof action)}>
             <MenuItem value="remplacement" disabled={!sessionCount}>{tr('Confier la séance à un remplaçant')}</MenuItem>
             <MenuItem value="rattrapage">{tr('Demander un rattrapage à l’enseignant')}</MenuItem>
-            <MenuItem value="aucune">{tr('Aucune')}</MenuItem>
+            <MenuItem value="aucune">{tr('Aucune (séance annulée)')}</MenuItem>
           </TextField>
-          {action === 'remplacement' && (
+          )}
+          {decision !== 'levee' && action === 'remplacement' && (
             <TextField
               select
               size="small"
@@ -123,7 +130,7 @@ function DecisionDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{tr('Annuler')}</Button>
-        <Button variant="contained" disabled={saving || (action === 'remplacement' && !remplacantId)} onClick={() => void submit()}>
+        <Button variant="contained" disabled={saving || (decision !== 'levee' && action === 'remplacement' && !remplacantId)} onClick={() => void submit()}>
           {tr('Enregistrer la décision')}
         </Button>
       </DialogActions>
@@ -248,32 +255,18 @@ export function TeacherAbsencesPage() {
         <Card variant="outlined" sx={{ mb: 2 }}>
           <CardContent>
             <Typography variant="h3" sx={{ mb: 1.5 }}>{tr('Par enseignant')}</Typography>
-            <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{tr('Enseignant')}</TableCell>
-                    <TableCell align="right">{tr('Total')}</TableCell>
-                    <TableCell align="right">{tr('Justifiées')}</TableCell>
-                    <TableCell align="right">{tr('Non justifiées')}</TableCell>
-                    <TableCell align="right">{tr('En attente')}</TableCell>
-                    <TableCell align="right">{tr('Remplacées')}</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {stats.map((s) => (
-                    <TableRow key={s.enseignantId}>
-                      <TableCell>{s.enseignantNom}</TableCell>
-                      <TableCell align="right">{s.total}</TableCell>
-                      <TableCell align="right">{s.justifiees}</TableCell>
-                      <TableCell align="right">{s.injustifiees}</TableCell>
-                      <TableCell align="right">{s.enAttente}</TableCell>
-                      <TableCell align="right">{s.remplacees}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Box>
+            <ResponsiveList
+              rows={stats}
+              getKey={(st) => st.enseignantId}
+              columns={[
+                { key: 'nom', label: tr('Enseignant'), primary: true, render: (st) => st.enseignantNom },
+                { key: 'total', label: tr('Total'), align: 'right', render: (st) => st.total },
+                { key: 'just', label: tr('Justifiées'), align: 'right', render: (st) => st.justifiees },
+                { key: 'injust', label: tr('Non justifiées'), align: 'right', render: (st) => st.injustifiees },
+                { key: 'att', label: tr('En attente'), align: 'right', render: (st) => st.enAttente },
+                { key: 'rempl', label: tr('Remplacées'), align: 'right', render: (st) => st.remplacees },
+              ]}
+            />
           </CardContent>
         </Card>
       )}
@@ -283,61 +276,48 @@ export function TeacherAbsencesPage() {
           <Typography variant="h3" sx={{ mb: 1.5 }}>
             {tr(isTeacher ? 'Mes absences' : 'Absences signalées')} {pending.length > 0 && <Chip size="small" color="warning" label={`${pending.length} ${tr('à traiter')}`} sx={{ ml: 1 }} />}
           </Typography>
-          {!absences.length ? (
-            <Typography color="text.secondary">{tr('Aucune absence enregistrée.')}</Typography>
-          ) : (
-            <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    {!isTeacher && <TableCell>{tr('Enseignant')}</TableCell>}
-                    <TableCell>{tr('Séance / période')}</TableCell>
-                    <TableCell>{tr('Origine')}</TableCell>
-                    <TableCell>{tr('Motif')}</TableCell>
-                    <TableCell>{tr('Statut')}</TableCell>
-                    <TableCell>{tr('Suite')}</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {absences.map((a) => (
-                    <TableRow key={a.id}>
-                      {!isTeacher && <TableCell>{a.enseignantNom}</TableCell>}
-                      <TableCell>
-                        {a.seance ? (
-                          <>
-                            {a.seance.moduleIntitule}
-                            <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>
-                              {a.seance.groupeLibelle} — {a.seance.jour} {a.seance.creneau.debut}, {a.seance.salleCode}
-                            </Typography>
-                          </>
-                        ) : (
-                          `${a.dateDebut} → ${a.dateFin} (${a.seancesIds.length} ${tr('séance(s)')})`
-                        )}
-                      </TableCell>
-                      <TableCell>{tr(a.origine === 'detectee' ? 'Détectée (+15 min)' : 'Déclarée')}</TableCell>
-                      <TableCell sx={{ maxWidth: 260 }}>{a.motif || '—'}</TableCell>
-                      <TableCell><StatusChip value={a.statut} /></TableCell>
-                      <TableCell>
-                        {a.action === 'remplacement' ? `${tr('Remplacé par')} ${a.remplacantNom}` : a.action === 'rattrapage' ? tr('Rattrapage demandé') : '—'}
-                      </TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        {isTeacher && a.statut === 'presumee' && (
-                          <Stack direction="row" spacing={1}>
-                            <Button size="small" variant="outlined" onClick={() => void respond(a, 'present')}>{tr('J’étais présent')}</Button>
-                            <Button size="small" variant="contained" onClick={() => void respond(a, 'regulariser')}>{tr('Régulariser')}</Button>
-                          </Stack>
-                        )}
-                        {isN1 && ['presumee', 'declaree', 'regularisee'].includes(a.statut) && (
-                          <Button size="small" variant="contained" onClick={() => setDeciding(a)}>{tr('Décider')}</Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Box>
-          )}
+          <ResponsiveList
+            rows={absences}
+            getKey={(a) => a.id}
+            empty={tr('Aucune absence enregistrée.')}
+            actions={(a) =>
+              isTeacher && a.statut === 'presumee' ? (
+                <>
+                  <Button size="small" variant="outlined" onClick={() => void respond(a, 'present')}>{tr('J’étais présent')}</Button>
+                  <Button size="small" variant="contained" onClick={() => void respond(a, 'regulariser')}>{tr('Régulariser')}</Button>
+                </>
+              ) : isN1 && ['presumee', 'declaree', 'regularisee'].includes(a.statut) ? (
+                <Button size="small" variant="contained" onClick={() => setDeciding(a)}>{tr('Décider')}</Button>
+              ) : null
+            }
+            columns={[
+              ...(!isTeacher ? [{ key: 'ens', label: tr('Enseignant'), primary: true, render: (a: AbsenceEnseignant) => a.enseignantNom }] : []),
+              {
+                key: 'seance',
+                label: tr('Séance / période'),
+                primary: isTeacher,
+                render: (a) =>
+                  a.seance ? (
+                    <>
+                      {a.seance.moduleIntitule}
+                      <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>
+                        {a.seance.groupeLibelle} — {a.seance.jour} {a.seance.creneau.debut}, {a.seance.salleCode}
+                      </Typography>
+                    </>
+                  ) : (
+                    `${a.dateDebut} → ${a.dateFin} (${a.seancesIds.length} ${tr('séance(s)')})`
+                  ),
+              },
+              { key: 'origine', label: tr('Origine'), render: (a) => tr(a.origine === 'detectee' ? 'Détectée (+15 min)' : 'Déclarée') },
+              { key: 'motif', label: tr('Motif'), render: (a) => a.motif || '—' },
+              { key: 'statut', label: tr('Statut'), render: (a) => <StatusChip value={a.statut} /> },
+              {
+                key: 'suite',
+                label: tr('Suite'),
+                render: (a) => (a.action === 'remplacement' ? `${tr('Remplacé par')} ${a.remplacantNom}` : a.action === 'rattrapage' ? tr('Rattrapage demandé') : '—'),
+              },
+            ]}
+          />
         </CardContent>
       </Card>
 

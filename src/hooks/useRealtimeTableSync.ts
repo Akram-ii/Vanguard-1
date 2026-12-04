@@ -5,6 +5,8 @@ export function useRealtimeTableSync(
   tables: readonly string[],
   onChange: () => void,
   enabled = true,
+  /** Délai de regroupement des événements (un appel clôturé génère une rafale d'insertions). */
+  delayMs = 120,
 ): void {
   const channelId = useId();
   const callbackRef = useRef(onChange);
@@ -21,7 +23,7 @@ export function useRealtimeTableSync(
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         callbackRef.current();
-      }, 120);
+      }, delayMs);
     };
 
     const channel = supabase.channel(`sync:${channelId}:${tablesKey}`);
@@ -38,5 +40,5 @@ export function useRealtimeTableSync(
       window.clearTimeout(timer);
       void supabase.removeChannel(channel);
     };
-  }, [channelId, tablesKey, enabled]);
+  }, [channelId, tablesKey, enabled, delayMs]);
 }

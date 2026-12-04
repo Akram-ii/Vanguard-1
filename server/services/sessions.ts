@@ -36,6 +36,7 @@ import {
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 import { getResilienceStatus } from './resilience.js';
+import { emailUser, longDate } from './mailer.js';
 import {
   assertRoomAttributed,
   loadCalendarContext,
@@ -566,6 +567,175 @@ function toDbSessionRow(session: Session) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Contrôles de placement complémentaires (CDC v2.0)
+// ---------------------------------------------------------------------------
+
+const ROOM_TYPE_LABEL: Record<string, string> = { amphi: 'amphi', td: 'salle de TD', tp: 'salle de TP', labo: 'laboratoire' };
+
+async function audienceGroupIds(type: SessionType, groupeId: string, maps: GroupSectionMaps): Promise<string[]> {
+  if (type !== 'CM') return [groupeId];
+  const key = maps.groupSectionMap.get(groupeId)?.sectionKey;
+  return (key && maps.sectionGroupIds.get(key)) || [groupeId];
+}
+
+async function enrolmentOf(groupIds: string[]): Promise<number> {
+  const { count } = await supabase
+    .from('groupe_etudiants')
+    .select('etudiant_id', { count: 'exact', head: true })
+    .in('groupe_id', groupIds);
+  return count || 0;
+}
+
+/**
+ * Contrôles bloquants RG-06 (EMD de la section) et RG-07 (capacité et type de salle),
+ * avertissements non bloquants RG-08 (étudiants endettés, charge journalière, créneaux
+ * déclarés indisponibles dans les vœux).
+ */
+export async function checkPlacement(params: {
+  moduleId: string;
+  type: SessionType;
+  groupeId: string;
+  enseignantId: string;
+  room: Room;
+  dates: { jour: string; creneau: { debut: string; fin: string } }[];
+  booked: Session[];
+  maps: GroupSectionMaps;
+  excludeIds?: Set<string>;
+}): Promise<{ conflicts: Conflict[]; warnings: string[] }> {
+  const { moduleId, type, groupeId, enseignantId, room, dates, booked, maps, excludeIds } = params;
+  const conflicts: Conflict[] = [];
+  const warnings: string[] = [];
+  const groupIds = await audienceGroupIds(type, groupeId, maps);
+  const enrolment = await enrolmentOf(groupIds);
+  const firstDay = dates[0]?.jour || '';
+
+  // RG-07 : capacité et type de salle.
+  if (enrolment > room.capacite) {
+    conflicts.push({
+      type: 'capacite',
+      message: `RG-07 Capacité : ${room.code} compte ${room.capacite} places pour ${enrolment} étudiants.`,
+      seanceId: '',
+      salleCode: room.code,
+      jour: firstDay,
+    });
+  }
+  const roomType = room.type || 'td';
+  const typeOk = type === 'CM' ? roomType === 'amphi' || roomType === 'td' : type === 'TD' ? roomType === 'td' : roomType === 'tp' || roomType === 'labo';
+  if (!typeOk) {
+    const expected = type === 'CM' ? 'un amphi ou une grande salle' : type === 'TD' ? 'une salle de TD' : 'une salle de TP ou un laboratoire';
+    conflicts.push({
+      type: 'type_salle',
+      message: `RG-07 Type de salle : un ${type} demande ${expected} ; ${room.code} est un(e) ${ROOM_TYPE_LABEL[roomType]}.`,
+      seanceId: '',
+      salleCode: room.code,
+      jour: firstDay,
+    });
+  }
+
+  // RG-06 / RG-05 / RG-04 : un EMD bloque toute la section, sa salle et ses surveillants.
+  const { data: emdRows, error: emdError } = await supabase
+    .from('emds')
+    .select('id, module_intitule, jour, heure_debut, heure_fin, groupe_ids, salles, surveillants')
+    .in('jour', [...new Set(dates.map((d) => d.jour))])
+    .neq('statut', 'annulee');
+  if (!emdError) {
+    for (const d of dates) {
+      for (const e of emdRows || []) {
+        if (String(e.jour) !== d.jour) continue;
+        const slot = { debut: String(e.heure_debut).slice(0, 5), fin: String(e.heure_fin).slice(0, 5) };
+        if (!(toMinutes(d.creneau.debut) < toMinutes(slot.fin) && toMinutes(slot.debut) < toMinutes(d.creneau.fin))) continue;
+        const label = `l’EMD « ${e.module_intitule} » (${d.jour}, ${slot.debut}–${slot.fin})`;
+        if (((e.groupe_ids as string[]) || []).some((g) => groupIds.includes(g))) {
+          conflicts.push({ type: 'emd', message: `RG-06 Conflit groupe : la section passe ${label}.`, seanceId: String(e.id), jour: d.jour, creneau: slot });
+        }
+        if (((e.salles as string[]) || []).includes(room.code)) {
+          conflicts.push({ type: 'salle', message: `RG-05 Conflit salle : ${room.code} est réservée pour ${label}.`, seanceId: String(e.id), jour: d.jour, creneau: slot });
+        }
+        if (((e.surveillants as string[]) || []).includes(enseignantId)) {
+          conflicts.push({ type: 'enseignant', message: `RG-04 Conflit enseignant : il surveille ${label}.`, seanceId: String(e.id), jour: d.jour, creneau: slot });
+        }
+      }
+    }
+  }
+
+  // RG-08 / RG-21 : chevauchements des étudiants endettés (avertissement).
+  const debts = await loadActiveDebts();
+  const debtMessages = new Set<string>();
+  for (const d of dates) {
+    for (const c of evaluateDebtConflicts({
+      candidate: { moduleId, type, groupeId, jour: d.jour, creneau: d.creneau, sectionKey: maps.groupSectionMap.get(groupeId)?.sectionKey },
+      existing: booked,
+      debts,
+      sectionOf: (gid) => maps.groupSectionMap.get(gid)?.sectionKey,
+      excludeIds,
+    })) {
+      debtMessages.add(c.message.replace(/\s*\(\d{4}-\d{2}-\d{2}\)/, ''));
+    }
+  }
+  for (const m of debtMessages) warnings.push(`RG-21 ${m}`);
+
+  // RG-08 : plus de 4 séances le même jour pour l'enseignant, plus de 5 pour un groupe.
+  const firstDate = dates[0];
+  if (firstDate) {
+    const sameDay = booked.filter((b) => b.jour === firstDate.jour && !excludeIds?.has(b.id) && b.statut !== 'annulee');
+    const teacherCount = sameDay.filter((b) => b.enseignantId === enseignantId).length + 1;
+    if (teacherCount > 4) warnings.push(`RG-08 L’enseignant aurait ${teacherCount} séances ce jour-là (plus de 4).`);
+    for (const gid of groupIds) {
+      const groupCount = sameDay.filter((b) => b.groupeId === gid || (b.type === 'CM' && maps.groupSectionMap.get(b.groupeId)?.sectionKey === maps.groupSectionMap.get(gid)?.sectionKey)).length + 1;
+      if (groupCount > 5) {
+        warnings.push(`RG-08 Le groupe ${gid} aurait ${groupCount} séances ce jour-là (plus de 5).`);
+        break;
+      }
+    }
+  }
+
+  // RG-08 / V-07 : créneau déclaré indisponible dans la fiche de vœux de l'enseignant.
+  const { data: voeuRows } = await supabase
+    .from('voeux')
+    .select('indisponibles, created_at')
+    .eq('enseignant_id', enseignantId)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  const indispo = Array.isArray(voeuRows?.[0]?.indisponibles) ? (voeuRows![0].indisponibles as { jour: number; debut: string; fin: string }[]) : [];
+  for (const d of dates.slice(0, 1)) {
+    const weekday = new Date(`${d.jour}T12:00:00Z`).getUTCDay();
+    const hit = indispo.find((u) => Number(u.jour) === weekday && toMinutes(d.creneau.debut) < toMinutes(u.fin) && toMinutes(u.debut) < toMinutes(d.creneau.fin));
+    if (hit) warnings.push(`RG-08 Créneau déclaré indisponible par l’enseignant dans sa fiche de vœux (${hit.debut}–${hit.fin}).`);
+  }
+
+  return { conflicts, warnings };
+}
+
+/**
+ * V-07 : quand une affectation validée existe pour ce module et ce type, seuls les enseignants
+ * affectés (à ce groupe ou à cette section) peuvent être placés.
+ */
+export async function assertTeacherAssigned(params: {
+  moduleId: string;
+  type: SessionType;
+  groupeId: string;
+  sectionKey: string;
+  enseignantId: string;
+}): Promise<void> {
+  const { data, error } = await supabase
+    .from('affectations')
+    .select('enseignant_id, enseignant_nom, cible, vacataire')
+    .eq('module_id', params.moduleId)
+    .eq('type', params.type)
+    .eq('statut', 'validee');
+  if (error || !data?.length) return; // pas d'affectation validée : saisie libre
+  const target = params.type === 'CM' ? params.sectionKey : params.groupeId;
+  const forTarget = data.filter((a) => String(a.cible) === target);
+  const rows = forTarget.length ? forTarget : data;
+  if (rows.some((a) => String(a.enseignant_id) === params.enseignantId)) return;
+  const names = [...new Set(rows.map((a) => String(a.enseignant_nom || '')).filter(Boolean))].join(', ');
+  throw new HttpError(422, `V-07 Enseignant non affecté à ce ${params.type}${names ? ` : affectation validée → ${names}` : ''}.`, {
+    conflicts: [{ type: 'enseignant', message: `V-07 Seuls les enseignants affectés peuvent être placés${names ? ` (${names})` : ''}.`, seanceId: '' }],
+  });
+}
+
 /**
  * RG-19 / RG-20 : date chaque occurrence d'une séance.
  * - les jours fériés et vacances du calendrier universitaire sont exclus ;
@@ -634,10 +804,18 @@ export async function createSession(
   if (module.departement !== actor.departement) {
     throw new HttpError(403, 'Module hors de votre département.');
   }
-  if (teacher.profil !== 'A2' || teacher.departement !== actor.departement) {
-    throw new HttpError(422, 'Enseignant hors de votre département.');
+  // RG-04 : un enseignant peut intervenir dans plusieurs départements ; ses conflits sont contrôlés partout.
+  if (teacher.profil !== 'A2') {
+    throw new HttpError(422, 'La personne choisie n’est pas un enseignant.');
   }
   await assertRoomAttributed(actor.departement, room.code);
+  await assertTeacherAssigned({
+    moduleId: module.id,
+    type: input.type,
+    groupeId: resolved.group.id,
+    sectionKey: resolved.sectionKey,
+    enseignantId: input.enseignantId,
+  });
 
   const isWeekly = input.recurrence === 'hebdomadaire';
   const weeksCount = isWeekly ? Math.max(1, Math.min(24, input.weeks || DEFAULT_SEMESTER_WEEKS)) : 1;
@@ -647,9 +825,18 @@ export async function createSession(
     creneau: input.creneau,
   });
   const dates = planning.planned;
-  const debts = await loadActiveDebts();
+  const placement = await checkPlacement({
+    moduleId: module.id,
+    type: input.type,
+    groupeId: resolved.group.id,
+    enseignantId: input.enseignantId,
+    room,
+    dates,
+    booked,
+    maps: resolved.maps,
+  });
 
-  const allConflicts: Conflict[] = [];
+  const allConflicts: Conflict[] = [...placement.conflicts];
   for (const { jour: date, creneau } of dates) {
     const candidate = {
       type: input.type,
@@ -665,12 +852,6 @@ export async function createSession(
         candidate,
         existing: booked,
         groupSectionMap: resolved.maps.groupSectionMap,
-      }),
-      ...evaluateDebtConflicts({
-        candidate: { ...candidate, moduleId: module.id },
-        existing: booked,
-        debts,
-        sectionOf: (gid) => resolved.maps.groupSectionMap.get(gid)?.sectionKey,
       }),
     );
   }
@@ -740,7 +921,7 @@ export async function createSession(
     },
   });
 
-  return attachSectionMetadata(sessions[0], resolved.maps);
+  return { ...attachSectionMetadata(sessions[0], resolved.maps), warnings: placement.warnings };
 }
 
 export async function updateDraftSession(
@@ -777,10 +958,17 @@ export async function updateDraftSession(
   if (module.departement !== actor.departement) {
     throw new HttpError(403, 'Module hors de votre département.');
   }
-  if (teacher.profil !== 'A2' || teacher.departement !== actor.departement) {
-    throw new HttpError(422, 'Enseignant hors de votre département.');
+  if (teacher.profil !== 'A2') {
+    throw new HttpError(422, 'La personne choisie n’est pas un enseignant.');
   }
   await assertRoomAttributed(existing.departement, room.code);
+  await assertTeacherAssigned({
+    moduleId: module.id,
+    type: input.type,
+    groupeId: resolved.group.id,
+    sectionKey: resolved.sectionKey,
+    enseignantId: input.enseignantId,
+  });
 
   const parsedSeries = parseWeeklySessionId(existing.id);
   const updateSeries = input.scope === 'series' && Boolean(parsedSeries);
@@ -801,10 +989,9 @@ export async function updateDraftSession(
 
   const deltaDays = diffDaysIso(existing.jour, input.jour);
   const excludeIds = new Set(targetSessions.map((s) => s.id));
-  const [grilles, calendar, debts] = await Promise.all([
+  const [grilles, calendar] = await Promise.all([
     loadGrilles(existing.departement),
     loadCalendarContext(),
-    loadActiveDebts(),
   ]);
   const plannedDates = targetSessions.map((s) => {
     const shifted = s.id === existing.id ? input.jour : addDaysIso(s.jour, deltaDays);
@@ -817,7 +1004,18 @@ export async function updateDraftSession(
     return { session: s, jour: shifted, creneau: slot.creneau };
   });
 
-  const allConflicts: Conflict[] = [];
+  const placement = await checkPlacement({
+    moduleId: module.id,
+    type: input.type,
+    groupeId: resolved.group.id,
+    enseignantId: input.enseignantId,
+    room,
+    dates: plannedDates.map((p) => ({ jour: p.jour, creneau: p.creneau })),
+    booked,
+    maps: resolved.maps,
+    excludeIds,
+  });
+  const allConflicts: Conflict[] = [...placement.conflicts];
   for (const item of plannedDates) {
     const candidate = {
       type: input.type,
@@ -833,13 +1031,6 @@ export async function updateDraftSession(
         candidate,
         existing: booked,
         groupSectionMap: resolved.maps.groupSectionMap,
-        excludeIds,
-      }),
-      ...evaluateDebtConflicts({
-        candidate: { ...candidate, moduleId: module.id },
-        existing: booked,
-        debts,
-        sectionOf: (gid) => resolved.maps.groupSectionMap.get(gid)?.sectionKey,
         excludeIds,
       }),
     );
@@ -915,7 +1106,7 @@ export async function updateDraftSession(
     },
   });
 
-  return attachSectionMetadata(primaryUpdated || (await getSession(id)), resolved.maps);
+  return { ...attachSectionMetadata(primaryUpdated || (await getSession(id)), resolved.maps), warnings: placement.warnings };
 }
 
 export async function deleteDraftSession(
@@ -997,6 +1188,16 @@ export async function publishTimetable(
   const drafts = (draftRows || []).map(mapSession);
   if (!drafts.length) {
     throw new HttpError(400, 'Aucune séance en brouillon à publier.');
+  }
+
+  // E-05 : publication impossible tant qu'un conflit bloquant (RG-04 à RG-07) touche un brouillon.
+  const report = await getConflictReport(actor, semestre);
+  const draftIdSet = new Set(drafts.map((d) => d.id));
+  const blocking = report.bloquants.filter((b) => draftIdSet.has(b.seanceId));
+  if (blocking.length) {
+    throw new HttpError(409, `Publication bloquée : ${blocking.length} conflit(s) bloquant(s). Consultez le rapport de conflits.`, {
+      conflicts: blocking.slice(0, 10).map((b) => ({ type: b.type, message: b.message, seanceId: b.seanceId })),
+    });
   }
 
   const roomStatusCache = new Map<string, Room>();
@@ -1453,9 +1654,9 @@ export async function decideRattrapage(params: {
   return found;
 }
 
-async function notifySessionAudience(
+export async function notifySessionAudience(
   session: Session,
-  input: { type: 'seance_modifiee' | 'remplacement'; titre: string; message: string },
+  input: { type: 'seance_modifiee' | 'remplacement' | 'absence_enseignant'; titre: string; message: string },
   extraUserIds: string[] = [],
 ): Promise<number> {
   const audience = await getSessionAudienceGroup(session);
@@ -1494,11 +1695,10 @@ export async function movePublishedSession(
   }
   assertStudyDay(input.jour);
   const salleCode = input.salleCode || existing.salleCode;
-  const [roomCheck, booked, maps, debts] = await Promise.all([
+  const [roomCheck, booked, maps] = await Promise.all([
     checkRoomAvailability(salleCode),
     loadSemesterActiveSessions(existing.semestre),
     loadGroupSectionMaps(),
-    loadActiveDebts(),
   ]);
   await assertRoomAttributed(existing.departement, salleCode);
   const planning = await planDatedSlots({
@@ -1518,15 +1718,20 @@ export async function movePublishedSession(
     sectionKey,
   };
   const excludeIds = new Set([existing.id]);
+  const placement = await checkPlacement({
+    moduleId: existing.moduleId,
+    type: existing.type,
+    groupeId: existing.groupeId,
+    enseignantId: existing.enseignantId,
+    room: roomCheck.room,
+    dates: [{ jour: target.jour, creneau: target.creneau }],
+    booked,
+    maps,
+    excludeIds,
+  });
   const conflicts = [
+    ...placement.conflicts,
     ...evaluateSessionConflicts({ candidate, existing: booked, groupSectionMap: maps.groupSectionMap, excludeIds }),
-    ...evaluateDebtConflicts({
-      candidate: { ...candidate, moduleId: existing.moduleId },
-      existing: booked,
-      debts,
-      sectionOf: (gid) => maps.groupSectionMap.get(gid)?.sectionKey,
-      excludeIds,
-    }),
   ];
   if (conflicts.length) {
     const suggestions = buildSuggestionsFromBooked({
@@ -1561,6 +1766,17 @@ export async function movePublishedSession(
     message: `« ${existing.moduleIntitule} » (${existing.type}) du ${existing.jour} ${existing.creneau.debut} est déplacée au ${moved.jour} ${moved.creneau.debut}–${moved.creneau.fin}, salle ${room.code}.${input.motif ? ` Motif : ${input.motif}` : ''}`,
   });
 
+  emailUser(moved.enseignantId, {
+    subject: `Séance déplacée : ${existing.moduleIntitule}`,
+    heading: 'Une de vos séances a été déplacée',
+    message: `Le chef de département a déplacé une séance publiée.${input.motif ? ` Motif : ${input.motif}` : ''}`,
+    details: [
+      `Avant : ${longDate(existing.jour)}, ${existing.creneau.debut}–${existing.creneau.fin}, salle ${existing.salleCode}`,
+      `Après : ${longDate(moved.jour)}, ${moved.creneau.debut}–${moved.creneau.fin}, salle ${room.code}`,
+      `${existing.moduleIntitule} (${existing.type}) — ${existing.groupeLibelle}`,
+    ],
+    actionPath: '/emploi-du-temps',
+  });
   await writeAudit({
     actor,
     action: 'SEANCE_DEPLACEE',
@@ -1573,7 +1789,7 @@ export async function movePublishedSession(
       notifies: notified,
     },
   });
-  return { session: attachSectionMetadata(moved, maps), notified };
+  return { session: { ...attachSectionMetadata(moved, maps), warnings: placement.warnings }, notified };
 }
 
 /** AE-06 / AE-07 : remplacement de l'enseignant d'une séance (contrôle de conflit sur le remplaçant). */
@@ -1586,7 +1802,8 @@ export async function replaceSessionTeacher(
   if (!canManageDepartment(actor, existing.departement)) {
     throw new HttpError(403, 'Seul le chef de département désigne un remplaçant.');
   }
-  if (existing.statut === 'annulee' || existing.statut === 'brouillon') {
+  // Une séance annulée pour absence de l'enseignant peut être rétablie avec un remplaçant (AE-06).
+  if (existing.statut === 'brouillon' || (existing.statut === 'annulee' && !existing.enseignantAbsent)) {
     throw new HttpError(409, 'Seule une séance publiée peut être confiée à un remplaçant.');
   }
   if (remplacantId === existing.enseignantId) {
@@ -1597,8 +1814,8 @@ export async function replaceSessionTeacher(
     loadSemesterActiveSessions(existing.semestre),
     loadGroupSectionMaps(),
   ]);
-  if (teacher.profil !== 'A2' || teacher.departement !== existing.departement) {
-    throw new HttpError(422, 'Le remplaçant doit être un enseignant du département.');
+  if (teacher.profil !== 'A2') {
+    throw new HttpError(422, 'Le remplaçant doit être un enseignant.');
   }
   const conflicts = evaluateSessionConflicts({
     candidate: {
@@ -1620,7 +1837,12 @@ export async function replaceSessionTeacher(
 
   const { data, error } = await supabase
     .from('seances')
-    .update({ enseignant_id: remplacantId, enseignant_nom: teacher.nom })
+    .update({
+      enseignant_id: remplacantId,
+      enseignant_nom: teacher.nom,
+      enseignant_absent: null,
+      statut: existing.statut === 'annulee' ? (existing.replacesSeanceId ? 'rattrapage' : 'publiee') : existing.statut,
+    })
     .eq('id', id)
     .select('*')
     .single();
@@ -1635,6 +1857,18 @@ export async function replaceSessionTeacher(
     },
     [existing.enseignantId],
   );
+  emailUser(remplacantId, {
+    subject: `Remplacement à assurer : ${existing.moduleIntitule} le ${existing.jour}`,
+    heading: 'Vous assurez une séance en remplacement',
+    message: `Le chef de département vous confie cette séance en remplacement de ${existing.enseignantNom}. Elle compte dans votre volume horaire.`,
+    details: [
+      `${longDate(existing.jour)}, ${existing.creneau.debut}–${existing.creneau.fin}`,
+      `${existing.moduleIntitule} (${existing.type}) — ${existing.groupeLibelle}`,
+      `Salle ${existing.salleLibelle}`,
+    ],
+    actionLabel: 'Voir mon emploi du temps',
+    actionPath: '/emploi-du-temps',
+  });
   await writeAudit({
     actor,
     action: 'SEANCE_REMPLACANT_DESIGNE',
@@ -1643,4 +1877,102 @@ export async function replaceSessionTeacher(
     metadata: { ancien: existing.enseignantId, remplacant: remplacantId },
   });
   return { session: updated, remplacantNom: teacher.nom };
+}
+
+export interface ConflictReportItem {
+  niveau: 'bloquant' | 'avertissement';
+  type: string;
+  message: string;
+  seanceId: string;
+  moduleIntitule: string;
+  groupeLibelle: string;
+  jour: string;
+  creneau: { debut: string; fin: string };
+  statut: Session['statut'];
+}
+
+/**
+ * E-05 : rapport de conflits de l'EDT complet du département, consultable avant publication.
+ * Une ligne par série hebdomadaire (la première occurrence en conflit), conflits bloquants
+ * (RG-04 à RG-07) puis avertissements (RG-08 / RG-21).
+ */
+export async function getConflictReport(
+  actor: AuthUser,
+  semestre: string,
+): Promise<{ bloquants: ConflictReportItem[]; avertissements: ConflictReportItem[]; brouillons: number; publiable: boolean }> {
+  if (actor.role !== 'N1' || !actor.departement) throw new HttpError(403, 'Rapport réservé au chef de département.');
+  const [all, maps, roomsRes, debts] = await Promise.all([
+    loadSemesterActiveSessions(semestre),
+    loadGroupSectionMaps(),
+    supabase.from('salles').select('*'),
+    loadActiveDebts(),
+  ]);
+  const rooms = new Map((roomsRes.data || []).map((r) => [String(r.code), mapRoom(r)]));
+  const mine = all.filter((s) => s.departement === actor.departement);
+  const byDay = new Map<string, Session[]>();
+  for (const s of all) byDay.set(s.jour, [...(byDay.get(s.jour) || []), s]);
+
+  const { data: memberRows } = await supabase.from('groupe_etudiants').select('groupe_id');
+  const groupSize = new Map<string, number>();
+  for (const r of memberRows || []) groupSize.set(String(r.groupe_id), (groupSize.get(String(r.groupe_id)) || 0) + 1);
+
+  const seriesOf = (s: Session) => parseWeeklySessionId(s.id)?.seriesId || s.id;
+  const seen = new Set<string>();
+  const bloquants: ConflictReportItem[] = [];
+  const avertissements: ConflictReportItem[] = [];
+  const item = (s: Session, niveau: ConflictReportItem['niveau'], type: string, message: string): ConflictReportItem => ({
+    niveau,
+    type,
+    message,
+    seanceId: s.id,
+    moduleIntitule: s.moduleIntitule,
+    groupeLibelle: s.groupeLibelle,
+    jour: s.jour,
+    creneau: s.creneau,
+    statut: s.statut,
+  });
+
+  for (const s of mine.sort((a, b) => (a.jour + a.creneau.debut).localeCompare(b.jour + b.creneau.debut))) {
+    const series = seriesOf(s);
+    const others = (byDay.get(s.jour) || []).filter((o) => o.id !== s.id);
+    for (const c of evaluateSessionConflicts({
+      candidate: { type: s.type, groupeId: s.groupeId, enseignantId: s.enseignantId, salleCode: s.salleCode, jour: s.jour, creneau: s.creneau },
+      existing: others,
+      groupSectionMap: maps.groupSectionMap,
+    })) {
+      const other = others.find((o) => o.id === c.seanceId);
+      const key = [series, other ? seriesOf(other) : c.seanceId].sort().join('|') + c.type;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      bloquants.push(item(s, 'bloquant', c.type, c.message));
+    }
+    const sizeKey = `${series}|room`;
+    if (!seen.has(sizeKey)) {
+      seen.add(sizeKey);
+      const room = rooms.get(s.salleCode);
+      const groupIds = s.type === 'CM' ? maps.sectionGroupIds.get(maps.groupSectionMap.get(s.groupeId)?.sectionKey || '') || [s.groupeId] : [s.groupeId];
+      const enrolment = groupIds.reduce((n, g) => n + (groupSize.get(g) || 0), 0);
+      if (room && enrolment > room.capacite) {
+        bloquants.push(item(s, 'bloquant', 'capacite', `RG-07 Capacité : ${room.code} (${room.capacite} places) pour ${enrolment} étudiants.`));
+      }
+      const t = room?.type || 'td';
+      const ok = s.type === 'CM' ? t === 'amphi' || t === 'td' : s.type === 'TD' ? t === 'td' : t === 'tp' || t === 'labo';
+      if (room && !ok) bloquants.push(item(s, 'bloquant', 'type_salle', `RG-07 Type de salle : un ${s.type} ne peut pas avoir lieu en ${ROOM_TYPE_LABEL[t]} (${room.code}).`));
+      for (const c of evaluateDebtConflicts({
+        candidate: { moduleId: s.moduleId, type: s.type, groupeId: s.groupeId, jour: s.jour, creneau: s.creneau },
+        existing: others,
+        debts,
+        sectionOf: (gid) => maps.groupSectionMap.get(gid)?.sectionKey,
+      })) {
+        avertissements.push(item(s, 'avertissement', 'endette', `RG-21 ${c.message}`));
+      }
+    }
+  }
+  const draftIds = new Set(mine.filter((s) => s.statut === 'brouillon').map((s) => s.id));
+  return {
+    bloquants,
+    avertissements,
+    brouillons: draftIds.size,
+    publiable: draftIds.size > 0 && !bloquants.some((b) => draftIds.has(b.seanceId)),
+  };
 }

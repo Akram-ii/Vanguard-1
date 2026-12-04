@@ -21,8 +21,10 @@ import {
 } from '../supabase.js';
 import { canManageDepartment } from '../rbac.js';
 import { HttpError, sessionEnd } from '../utils.js';
+import { absenceLevel } from '../../shared/thresholds.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
+import { emailUser, longDate } from './mailer.js';
 
 async function getModuleOrNull(moduleId: string): Promise<Module | null> {
   const { data } = await supabase
@@ -124,12 +126,14 @@ export async function computeRateSummary(
   const taux = seancesTenues ? absences / seancesTenues : 0;
   const tauxInjustifie = seancesTenues ? absencesInjustifiees / seancesTenues : 0;
 
-  // RG-12 : le seuil est un nombre d'absences injustifiées (5 par défaut).
+  // RG-12 : le seuil est le nombre d'absences injustifiées autorisées (5 par défaut).
+  // À la dernière absence autorisée (5e) : préavis ; au-delà (6e) : alerte.
   // RG-11 : une matière non comptée ne déclenche ni préavis ni alerte.
   const seuil = module.seuilAbsences;
   const comptee = module.absencesComptees;
-  const alerte = comptee && absencesInjustifiees >= seuil;
-  const preavis = comptee && !alerte && seuil > 1 && absencesInjustifiees === seuil - 1;
+  const level = absenceLevel(absencesInjustifiees, seuil, comptee);
+  const alerte = level === 'alerte';
+  const preavis = level === 'preavis';
   return {
     moduleId,
     moduleIntitule: module.intitule,
@@ -163,10 +167,11 @@ export async function checkThresholdForStudent(params: {
       {
         type: 'preavis',
         titre: 'Préavis d’absentéisme',
-        message: `Vous avez ${summary.absencesInjustifiees} absence(s) injustifiée(s) en ${summary.moduleIntitule}. À la prochaine, le seuil de ${summary.seuil} sera atteint.`,
+        message: `Vous avez atteint ${summary.absencesInjustifiees} absences injustifiées en ${summary.moduleIntitule}, le maximum autorisé. À la prochaine absence non justifiée, le chef de département sera alerté.`,
         lien: '/mes-absences',
       },
-      `preavis_${moduleId}_${summary.absencesInjustifiees}`,
+      // P-05 : une seule fois par matière.
+      `preavis_${moduleId}`,
     );
     return summary;
   }
@@ -190,19 +195,26 @@ export async function checkThresholdForStudent(params: {
     studentId,
     {
       type: 'seuil',
-      titre: 'Seuil d’absentéisme atteint',
-      message: `Vous avez ${count} absences injustifiées en ${summary.moduleIntitule} (seuil : ${threshold}). Déposez un justificatif si vous en avez un.`,
+      titre: 'Seuil d’absentéisme dépassé',
+      message: `Vous avez ${count} absences injustifiées en ${summary.moduleIntitule} (maximum autorisé : ${threshold}). Déposez un justificatif si vous en avez un.`,
       lien: '/mes-absences',
     },
     notificationId,
   );
 
+  emailUser(studentId, {
+    subject: `Alerte d’absentéisme — ${summary.moduleIntitule}`,
+    heading: 'Vous avez dépassé le seuil d’absences autorisé',
+    message: `Vous avez ${count} absences non justifiées en ${summary.moduleIntitule} alors que le maximum autorisé est de ${threshold}. Le chef de département est informé ; vous risquez l’exclusion de l’examen. Si vous avez un justificatif, déposez-le dans les 3 jours ouvrés suivant la séance.`,
+    actionLabel: 'Voir mes absences',
+    actionPath: '/mes-absences',
+  });
   await notifyN1Department(
     module.departement,
     {
       type: 'seuil',
       titre: 'Alerte absentéisme',
-      message: `${studentName} atteint ${count} absences injustifiées en ${summary.moduleIntitule} (seuil : ${threshold}).`,
+      message: `${studentName} dépasse le seuil en ${summary.moduleIntitule} : ${count} absences injustifiées (maximum autorisé : ${threshold}).`,
       lien: '/justificatifs',
     },
     `seuil_${studentId}_${moduleId}`,
@@ -422,7 +434,7 @@ export async function getGroupAttendanceReport(
       taux,
       tauxInjustifie,
       seuil,
-      alerte: comptee && injustifiees >= seuil,
+      alerte: absenceLevel(injustifiees, seuil, comptee) === 'alerte',
     };
   });
 

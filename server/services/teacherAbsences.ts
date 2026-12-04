@@ -10,7 +10,26 @@ import { canManageDepartment } from '../rbac.js';
 import { HttpError, overlaps } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
-import { getSession, replaceSessionTeacher } from './sessions.js';
+import { emailUser, longDate } from './mailer.js';
+import { getSession, notifySessionAudience, replaceSessionTeacher } from './sessions.js';
+
+/** AE-02 / AE-04 : statut d'absence porté par les séances (visible des étudiants). */
+async function flagSessions(ids: string[], patch: Record<string, unknown>): Promise<void> {
+  if (!ids.length) return;
+  await supabase.from('seances').update(patch).in('id', ids);
+}
+
+async function notifyCancelled(ids: string[], motif: string): Promise<void> {
+  if (!ids.length) return;
+  const { data } = await supabase.from('seances').select('*').in('id', ids);
+  for (const session of (data || []).map(mapSession)) {
+    await notifySessionAudience(session, {
+      type: 'absence_enseignant',
+      titre: 'Séance annulée',
+      message: `« ${session.moduleIntitule} » (${session.type}) du ${session.jour} à ${session.creneau.debut} est annulée : enseignant absent.${motif ? ` ${motif}` : ''} Un rattrapage ou un remplacement vous sera communiqué.`,
+    });
+  }
+}
 
 /** RG-14 : délai après le début de séance au-delà duquel l'absence est présumée. */
 export const ABSENCE_DETECTION_DELAY_MINUTES = 15;
@@ -109,6 +128,15 @@ export async function detectPresumedAbsences(now = new Date()): Promise<number> 
       });
       if (insError) continue; // doublon concurrent (index unique) : ignoré
       created += 1;
+      await flagSessions([session.id], { enseignant_absent: 'presume' });
+      emailUser(session.enseignantId, {
+        subject: `Absence présumée : ${session.moduleIntitule} (${session.creneau.debut})`,
+        heading: 'Aucun appel n’a été ouvert pour votre séance',
+        message: 'Votre séance est marquée « enseignant absent présumé » et le chef de département a été prévenu. Si vous étiez présent ou en retard, régularisez dès que possible.',
+        details: [`${longDate(session.jour)}, ${session.creneau.debut}–${session.creneau.fin}`, `${session.moduleIntitule} (${session.type}) — ${session.groupeLibelle} — salle ${session.salleCode}`],
+        actionLabel: 'Régulariser',
+        actionPath: '/absences-enseignants',
+      });
       await notifyUser(session.enseignantId, {
         type: 'absence_enseignant',
         titre: 'Absence présumée',
@@ -240,6 +268,14 @@ export async function declareTeacherAbsence(
     .single();
   if (error) throw new HttpError(500, error.message);
   const absence = mapAbsence(data);
+  // AE-01 / AE-04 : la séance apparaît annulée et les étudiants des groupes concernés sont prévenus.
+  const futureIds = await (async () => {
+    if (!seancesIds.length) return [];
+    const { data: rows } = await supabase.from('seances').select('id, statut').in('id', seancesIds);
+    return (rows || []).filter((r) => r.statut !== 'annulee').map((r) => String(r.id));
+  })();
+  await flagSessions(futureIds, { statut: 'annulee', enseignant_absent: 'confirme' });
+  await notifyCancelled(futureIds, '');
   await writeAudit({ actor, action: 'ABSENCE_ENSEIGNANT_DECLAREE', entite: 'absence_enseignant', entiteId: absence.id, metadata: { ...input, seances: seancesIds.length } });
   await notifyN1Department(departement, {
     type: 'absence_enseignant',
@@ -265,6 +301,7 @@ export async function respondPresumedAbsence(
     throw new HttpError(422, 'Le motif est obligatoire pour régulariser une absence.');
   }
   const statut = input.reponse === 'present' ? 'annulee' : 'regularisee';
+  if (input.reponse === 'present') await flagSessions(absence.seancesIds, { enseignant_absent: null });
   const { data, error } = await supabase
     .from('absences_enseignants')
     .update({ statut, motif: input.motif })
@@ -314,7 +351,7 @@ export async function listAvailableReplacements(id: string, actor: AuthUser): Pr
 export async function decideTeacherAbsence(
   id: string,
   input: {
-    decision: 'justifiee' | 'injustifiee';
+    decision: 'justifiee' | 'injustifiee' | 'levee';
     motif: string;
     action: 'aucune' | 'remplacement' | 'rattrapage';
     remplacantId?: string;
@@ -323,19 +360,38 @@ export async function decideTeacherAbsence(
 ): Promise<AbsenceEnseignant> {
   const absence = await getAbsence(id);
   if (!canManageDepartment(actor, absence.departement)) throw new HttpError(403, 'Action réservée au chef de département.');
-  if (['justifiee', 'injustifiee', 'annulee'].includes(absence.statut)) {
+  if (['justifiee', 'injustifiee', 'levee', 'annulee'].includes(absence.statut)) {
     throw new HttpError(409, 'Cette absence a déjà été traitée.');
   }
 
+  const sessionIds = absence.seancesIds.length ? absence.seancesIds : absence.seanceId ? [absence.seanceId] : [];
   let remplacantNom: string | null = null;
-  if (input.action === 'remplacement') {
+  if (input.decision === 'levee') {
+    // AE-03 : absence levée (l'enseignant était là, ou l'absence n'a pas eu lieu) → séance rétablie.
+    const { data: rows } = await supabase.from('seances').select('id, statut, replaces_seance_id').in('id', sessionIds.length ? sessionIds : ['__none__']);
+    for (const r of rows || []) {
+      await supabase
+        .from('seances')
+        .update({ enseignant_absent: null, ...(r.statut === 'annulee' ? { statut: r.replaces_seance_id ? 'rattrapage' : 'publiee' } : {}) })
+        .eq('id', r.id);
+    }
+    input = { ...input, action: 'aucune' };
+  } else if (input.action === 'remplacement') {
     if (!input.remplacantId) throw new HttpError(422, 'Choisissez un remplaçant.');
-    const sessionIds = absence.seancesIds.length ? absence.seancesIds : absence.seanceId ? [absence.seanceId] : [];
     if (!sessionIds.length) throw new HttpError(422, 'Aucune séance à remplacer pour cette absence.');
     for (const sessionId of sessionIds) {
       const result = await replaceSessionTeacher(sessionId, input.remplacantId, actor);
       remplacantNom = result.remplacantNom;
     }
+  }
+
+  if (input.decision !== 'levee' && input.action !== 'remplacement') {
+    // Absence confirmée sans remplaçant : la séance est annulée (à rattraper) et les étudiants prévenus.
+    const { data: rows } = await supabase.from('seances').select('id, statut').in('id', sessionIds.length ? sessionIds : ['__none__']);
+    const toCancel = (rows || []).filter((r) => r.statut !== 'annulee').map((r) => String(r.id));
+    await flagSessions(sessionIds, { enseignant_absent: 'confirme' });
+    await flagSessions(toCancel, { statut: 'annulee' });
+    await notifyCancelled(toCancel, '');
   }
 
   const { data, error } = await supabase
@@ -363,8 +419,11 @@ export async function decideTeacherAbsence(
         : '';
   await notifyUser(absence.enseignantId, {
     type: 'absence_enseignant',
-    titre: `Absence ${input.decision === 'justifiee' ? 'justifiée' : 'non justifiée'}`,
-    message: `Votre absence du ${absence.dateDebut} est ${input.decision === 'justifiee' ? 'justifiée' : 'non justifiée'}.${input.motif ? ` ${input.motif}` : ''}${followUp}`,
+    titre: input.decision === 'levee' ? 'Absence levée' : `Absence ${input.decision === 'justifiee' ? 'justifiée' : 'non justifiée'}`,
+    message:
+      input.decision === 'levee'
+        ? `L’absence du ${absence.dateDebut} est levée par le chef de département.${input.motif ? ` ${input.motif}` : ''}`
+        : `Votre absence du ${absence.dateDebut} est ${input.decision === 'justifiee' ? 'justifiée' : 'non justifiée'}.${input.motif ? ` ${input.motif}` : ''}${followUp}`,
     lien: input.action === 'rattrapage' ? '/emploi-du-temps' : '/absences-enseignants',
   });
   await writeAudit({

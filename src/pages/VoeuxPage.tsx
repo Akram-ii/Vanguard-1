@@ -9,14 +9,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { alpha } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import type {
@@ -31,6 +25,8 @@ import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
+import { ResponsiveList } from '../components/ResponsiveList';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 
 interface CampaignDetail {
@@ -38,7 +34,11 @@ interface CampaignDetail {
   modules: Module[];
   enseignants: VoeuTeacherStatus[];
   maFiche: VoeuChoix[];
+  mesIndisponibles?: { jour: number; debut: string; fin: string }[];
 }
+
+const DAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi'];
+type Slot = { jour: number; debut: string; fin: string };
 
 type DraftChoix = Omit<VoeuChoix, 'id' | 'moduleIntitule'>;
 
@@ -58,6 +58,19 @@ function typesOf(mod: Module | undefined): SessionType[] {
 function FicheVoeux({ detail, onSaved }: { detail: CampaignDetail; onSaved: (message: string) => void }) {
   const { tr } = useI18n();
   const [choix, setChoix] = useState<DraftChoix[]>([]);
+  const [indispo, setIndispo] = useState<Slot[]>([]);
+  const [grid, setGrid] = useState<{ debut: string; fin: string }[]>([]);
+  useEffect(() => {
+    setIndispo(detail.mesIndisponibles || []);
+  }, [detail.mesIndisponibles]);
+  useEffect(() => {
+    apiFetch<{ grilles: { normale: { creneaux: { debut: string; fin: string }[] } | null } }>('/settings/timetable-context')
+      .then((ctx) => setGrid(ctx.grilles.normale?.creneaux || []))
+      .catch(() => setGrid([]));
+  }, []);
+  const isIndispo = (jour: number, slot: { debut: string }) => indispo.some((u) => u.jour === jour && u.debut === slot.debut);
+  const toggleIndispo = (jour: number, slot: { debut: string; fin: string }) =>
+    setIndispo((cur) => (isIndispo(jour, slot) ? cur.filter((u) => !(u.jour === jour && u.debut === slot.debut)) : [...cur, { jour, ...slot }]));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const modById = useMemo(() => new Map(detail.modules.map((m) => [m.id, m])), [detail.modules]);
@@ -82,7 +95,7 @@ function FicheVoeux({ detail, onSaved }: { detail: CampaignDetail; onSaved: (mes
     try {
       await apiFetch(`/voeux-dept/${detail.campagne.id}/fiche`, {
         method: 'PUT',
-        body: JSON.stringify({ choix: choix.map((c, index) => ({ ...c, rang: index + 1 })) }),
+        body: JSON.stringify({ choix: choix.map((c, index) => ({ ...c, rang: index + 1 })), indisponibles: indispo }),
       });
       onSaved('Fiche de vœux enregistrée.');
     } catch (err) {
@@ -155,10 +168,52 @@ function FicheVoeux({ detail, onSaved }: { detail: CampaignDetail; onSaved: (mes
           })}
           {!choix.length && <Typography color="text.secondary">{tr('Aucun vœu pour l’instant.')}</Typography>}
         </Stack>
+        {grid.length > 0 && (
+          <Box sx={{ mt: 3 }}>
+            <Typography sx={{ fontWeight: 600 }}>{tr('Créneaux où vous n’êtes pas disponible')}</Typography>
+            <Typography color="text.secondary" sx={{ fontSize: '0.82rem', mb: 1 }}>
+              {tr('Touchez un créneau pour le marquer. Le chef de département sera averti s’il vous y place.')}
+            </Typography>
+            <Box sx={{ overflowX: 'auto' }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: `90px repeat(${grid.length}, minmax(64px, 1fr))`, gap: 0.5, minWidth: 90 + grid.length * 68 }}>
+                <Box />
+                {grid.map((slot) => (
+                  <Typography key={slot.debut} sx={{ fontSize: '0.72rem', textAlign: 'center', color: 'text.secondary' }}>{slot.debut}</Typography>
+                ))}
+                {DAYS.map((day, jour) => (
+                  <Box key={day} sx={{ display: 'contents' }}>
+                    <Typography sx={{ fontSize: '0.82rem', alignSelf: 'center' }}>{tr(day)}</Typography>
+                    {grid.map((slot) => {
+                      const on = isIndispo(jour, slot);
+                      return (
+                        <Button
+                          key={slot.debut}
+                          size="small"
+                          variant={on ? 'contained' : 'outlined'}
+                          color={on ? 'error' : 'inherit'}
+                          disabled={locked}
+                          onClick={() => toggleIndispo(jour, slot)}
+                          aria-pressed={on}
+                          aria-label={`${tr(day)} ${slot.debut}–${slot.fin} : ${tr(on ? 'indisponible' : 'disponible')}`}
+                          sx={{ minWidth: 0, minHeight: 36, fontSize: '0.7rem', borderColor: 'divider' }}
+                        >
+                          {on ? tr('Indispo') : ''}
+                        </Button>
+                      );
+                    })}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </Box>
+        )}
         {!locked && (
-          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }} alignItems={{ sm: 'center' }}>
             <Button startIcon={<AddIcon />} onClick={addChoice} disabled={choix.length >= 20}>{tr('Ajouter un vœu')}</Button>
-            <Button variant="contained" onClick={() => void submit()} disabled={saving}>{tr('Envoyer ma fiche')}</Button>
+            <Button variant="contained" onClick={() => void submit()} disabled={saving || choix.length < 3}>{tr('Envoyer ma fiche')}</Button>
+            {choix.length < 3 && (
+              <Typography color="text.secondary" sx={{ fontSize: '0.82rem' }}>{tr('Au moins 3 choix classés sont nécessaires.')}</Typography>
+            )}
           </Stack>
         )}
       </CardContent>
@@ -183,7 +238,9 @@ function AffectationPanel({
   const { role } = useAuth();
   const [overview, setOverview] = useState<AffectationOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const editable = role === 'N1' && campagne.affectationStatut === 'proposee';
+  // V-06 : après validation, le chef peut encore ajuster ; chaque modification est tracée et notifiée.
+  const editable = role === 'N1' && (campagne.affectationStatut === 'proposee' || campagne.affectationStatut === 'validee');
+  const afterValidation = campagne.affectationStatut === 'validee';
 
   const load = useCallback(async () => {
     try {
@@ -196,6 +253,7 @@ function AffectationPanel({
   useEffect(() => {
     void load();
   }, [load, campagne.affectationStatut]);
+  useRealtimeTableSync(['affectations'], () => void load(), true, 600);
 
   async function assign(id: string, value: string) {
     setError(null);
@@ -206,6 +264,11 @@ function AffectationPanel({
       body = { vacataireNom: nom };
     } else {
       body = { enseignantId: value || null };
+    }
+    if (afterValidation) {
+      const motif = window.prompt(tr('Affectation déjà validée : motif de la modification (communiqué aux enseignants) :'), '');
+      if (motif === null) return;
+      body.motif = motif;
     }
     try {
       await apiFetch(`/affectations/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
@@ -242,34 +305,18 @@ function AffectationPanel({
             </Box>
             <StatusChip value={campagne.affectationStatut} />
           </Stack>
-          <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{tr('Enseignant')}</TableCell>
-                  <TableCell>{tr('Grade')}</TableCell>
-                  <TableCell align="right">{tr('h / semaine')}</TableCell>
-                  <TableCell align="right">{tr('Heures de base')}</TableCell>
-                  <TableCell align="right">{tr('Référence')}</TableCell>
-                  <TableCell align="right">{tr('Complémentaires')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {overview.charges.map((c) => (
-                  <TableRow key={c.enseignantId}>
-                    <TableCell>{c.enseignantNom}</TableCell>
-                    <TableCell>{c.vacataire ? <Chip size="small" label={tr('Vacataire')} /> : c.grade || '—'}</TableCell>
-                    <TableCell align="right">{c.heuresHebdo}</TableCell>
-                    <TableCell align="right">{c.heuresBase}</TableCell>
-                    <TableCell align="right">{c.vacataire ? '—' : c.chargeReference}</TableCell>
-                    <TableCell align="right">
-                      {c.surcharge ? <Chip size="small" color="warning" label={`+${c.heuresComplementaires} h`} /> : '—'}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
+          <ResponsiveList
+            rows={overview.charges}
+            getKey={(c) => c.enseignantId}
+            columns={[
+              { key: 'nom', label: tr('Enseignant'), primary: true, render: (c) => c.enseignantNom },
+              { key: 'grade', label: tr('Grade'), render: (c) => (c.vacataire ? <Chip size="small" label={tr('Vacataire')} /> : c.grade || '—') },
+              { key: 'h', label: tr('h / semaine'), align: 'right', render: (c) => c.heuresHebdo },
+              { key: 'hb', label: tr('Heures de base'), align: 'right', render: (c) => c.heuresBase },
+              { key: 'ref', label: tr('Référence'), align: 'right', render: (c) => (c.vacataire ? '—' : c.chargeReference) },
+              { key: 'hc', label: tr('Complémentaires'), align: 'right', render: (c) => (c.surcharge ? <Chip size="small" color="warning" label={`+${c.heuresComplementaires} h`} /> : '—') },
+            ]}
+          />
         </CardContent>
       </Card>
       <Card variant="outlined">
@@ -283,62 +330,53 @@ function AffectationPanel({
                   : tr('Toutes les unités sont couvertes.')}
               </Typography>
             </Box>
-            {editable && (
+            {editable && !afterValidation && (
               <Button variant="contained" onClick={() => void validate()} disabled={overview.nonCouvertes > 0}>
                 {tr('Valider l’affectation')}
               </Button>
             )}
           </Stack>
-          <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{tr('Module')}</TableCell>
-                  <TableCell>{tr('Type')}</TableCell>
-                  <TableCell>{tr('Section / groupe')}</TableCell>
-                  <TableCell align="right">{tr('h / semaine')}</TableCell>
-                  <TableCell>{tr('Enseignant')}</TableCell>
-                  <TableCell>{tr('Origine')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {overview.affectations.map((a) => (
-                  <TableRow key={a.id} sx={!a.enseignantId && !a.vacataire ? { bgcolor: (t) => alpha(t.palette.warning.main, 0.07) } : undefined}>
-                    <TableCell>{a.moduleIntitule}</TableCell>
-                    <TableCell>{a.type}</TableCell>
-                    <TableCell>{a.cibleLibelle}</TableCell>
-                    <TableCell align="right">{a.heuresHebdo}</TableCell>
-                    <TableCell sx={{ minWidth: 220 }}>
-                      {editable ? (
-                        <TextField
-                          select
-                          size="small"
-                          fullWidth
-                          value={a.vacataire ? '__current_vac__' : a.enseignantId || ''}
-                          onChange={(e) => void assign(a.id, e.target.value)}
-                          inputProps={{ 'aria-label': `${tr('Enseignant')} — ${a.moduleIntitule} ${a.type} ${a.cibleLibelle}` }}
-                        >
-                          <MenuItem value="">
-                            <em>{tr('Non couvert')}</em>
-                          </MenuItem>
-                          {a.vacataire && <MenuItem value="__current_vac__">{a.enseignantNom} ({tr('vacataire')})</MenuItem>}
-                          {teachers.map((t) => (
-                            <MenuItem key={t.enseignantId} value={t.enseignantId}>{t.enseignantNom}</MenuItem>
-                          ))}
-                          <MenuItem value="__vacataire__">{tr('Recruter un vacataire…')}</MenuItem>
-                        </TextField>
-                      ) : (
-                        a.enseignantNom || <Typography color="warning.main" sx={{ fontSize: '0.875rem' }}>{tr('Non couvert')}</Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {a.origine === 'voeu' ? `${tr('Vœu')} ${a.rangVoeu ?? ''}` : a.origine === 'vacataire' ? tr('Vacataire') : tr('Manuel')}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
+          <ResponsiveList
+            rows={overview.affectations}
+            getKey={(a) => a.id}
+            columns={[
+              { key: 'mod', label: tr('Module'), primary: true, render: (a) => `${a.moduleIntitule} — ${a.type}` },
+              { key: 'cible', label: tr('Section / groupe'), render: (a) => a.cibleLibelle },
+              { key: 'h', label: tr('h / semaine'), align: 'right', render: (a) => a.heuresHebdo },
+              {
+                key: 'ens',
+                label: tr('Enseignant'),
+                render: (a) =>
+                  editable ? (
+                    <TextField
+                      select
+                      size="small"
+                      fullWidth
+                      value={a.vacataire ? '__current_vac__' : a.enseignantId || ''}
+                      onChange={(e) => void assign(a.id, e.target.value)}
+                      inputProps={{ 'aria-label': `${tr('Enseignant')} — ${a.moduleIntitule} ${a.type} ${a.cibleLibelle}` }}
+                      sx={{ minWidth: 200 }}
+                    >
+                      <MenuItem value="">
+                        <em>{tr('Non couvert')}</em>
+                      </MenuItem>
+                      {a.vacataire && <MenuItem value="__current_vac__">{a.enseignantNom} ({tr('vacataire')})</MenuItem>}
+                      {teachers.map((t) => (
+                        <MenuItem key={t.enseignantId} value={t.enseignantId}>{t.enseignantNom}</MenuItem>
+                      ))}
+                      <MenuItem value="__vacataire__">{tr('Recruter un vacataire…')}</MenuItem>
+                    </TextField>
+                  ) : (
+                    a.enseignantNom || <Typography color="warning.main" sx={{ fontSize: '0.875rem' }}>{tr('Non couvert')}</Typography>
+                  ),
+              },
+              {
+                key: 'orig',
+                label: tr('Origine'),
+                render: (a) => (a.origine === 'voeu' ? `${tr('Vœu')} ${a.rangVoeu ?? ''}` : a.origine === 'vacataire' ? tr('Vacataire') : tr('Manuel')),
+              },
+            ]}
+          />
         </CardContent>
       </Card>
     </Stack>
@@ -356,7 +394,7 @@ export function VoeuxPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({ titre: 'Fiches de vœux — semestre 2', semestre: '2026-S2', dateLimite: '' });
+  const [form, setForm] = useState({ titre: 'Fiches de vœux — semestre 2', semestre: '2026-S2', dateOuverture: new Date().toISOString().slice(0, 10), dateLimite: '' });
 
   const loadCampaigns = useCallback(async () => {
     try {
@@ -388,6 +426,11 @@ export function VoeuxPage() {
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
+  // Temps réel : fiches reçues, clôture, proposition et validation apparaissent sans recharger.
+  useRealtimeTableSync(['campagnes_voeux', 'voeux', 'affectations'], () => {
+    void loadCampaigns();
+    void loadDetail();
+  }, true, 600);
 
   const refresh = async (message?: string) => {
     if (message) setNotice(tr(message));
@@ -410,7 +453,7 @@ export function VoeuxPage() {
     try {
       const created = await apiFetch<VoeuCampaignDept>('/voeux-dept', {
         method: 'POST',
-        body: JSON.stringify({ ...form, dateLimite: form.dateLimite || null }),
+        body: JSON.stringify({ ...form, dateOuverture: form.dateOuverture || null, dateLimite: form.dateLimite || null }),
       });
       setSelectedId(created.id);
       await refresh('Campagne ouverte : les enseignants du département sont notifiés.');
@@ -452,7 +495,8 @@ export function VoeuxPage() {
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
               <TextField size="small" label={tr('Titre')} value={form.titre} onChange={(e) => setForm({ ...form, titre: e.target.value })} sx={{ minWidth: 280 }} />
               <TextField size="small" label={tr('Semestre')} value={form.semestre} onChange={(e) => setForm({ ...form, semestre: e.target.value })} />
-              <TextField size="small" type="date" label={tr('Date limite')} InputLabelProps={{ shrink: true }} value={form.dateLimite} onChange={(e) => setForm({ ...form, dateLimite: e.target.value })} />
+              <TextField size="small" type="date" label={tr('Ouverture')} InputLabelProps={{ shrink: true }} value={form.dateOuverture} onChange={(e) => setForm({ ...form, dateOuverture: e.target.value })} />
+              <TextField size="small" type="date" label={tr('Clôture')} InputLabelProps={{ shrink: true }} value={form.dateLimite} onChange={(e) => setForm({ ...form, dateLimite: e.target.value })} />
               <Button variant="contained" onClick={() => void createCampaign()}>{tr('Ouvrir et notifier')}</Button>
             </Stack>
           </CardContent>

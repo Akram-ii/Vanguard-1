@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
@@ -14,6 +16,7 @@ import type { Notification } from '../../shared/types';
 import { useNotifications } from '../hooks/useNotifications';
 import { apiFetch } from '../api';
 import { useI18n } from '../i18n';
+import { BrowserNotifSettings } from './BrowserNotifications';
 
 function timeAgo(value: string, lang: 'fr' | 'en' | 'ar'): string {
   const date = new Date(value);
@@ -70,11 +73,25 @@ export function NotificationBell() {
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={() => setAnchorEl(null)}
-        PaperProps={{ sx: { width: 360, maxWidth: 'calc(100vw - 32px)' } }}
+        PaperProps={{ sx: { width: 380, maxWidth: 'calc(100vw - 24px)', maxHeight: '75vh' } }}
       >
         <Box sx={{ px: 2, py: 1.5 }}>
-          <Typography variant="h3">{tr('Notifications')}</Typography>
+          <Stack direction="row" justifyContent="space-between" alignItems="center">
+            <Typography variant="h3">{tr('Notifications')}</Typography>
+            {unread > 0 && (
+              <Button
+                size="small"
+                onClick={() => {
+                  void apiFetch('/notifications/read-all', { method: 'POST' }).catch(() => undefined);
+                }}
+              >
+                {tr('Tout marquer comme lu')}
+              </Button>
+            )}
+          </Stack>
         </Box>
+        <Divider />
+        <BrowserNotifSettings />
         <Divider />
         {notifications.length === 0 ? (
           <Box sx={{ p: 2 }}>

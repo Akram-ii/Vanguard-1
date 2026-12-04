@@ -19,7 +19,18 @@ import { writeAudit } from './audit.js';
 import { notifyN1Department } from './notifications.js';
 
 /** Valeurs par défaut, modifiables par le chef de département. */
-export const DEFAULT_PONDERATIONS: Record<SessionType, number> = { CM: 1.5, TD: 1, TP: 0.75 };
+/** RG-15 : volume = (Nb CM + Nb TD × pondération TD + Nb TP × pondération TP) × 1,5 h — le CM compte 1. */
+export const DEFAULT_PONDERATIONS: Record<SessionType, number> = { CM: 1, TD: 1, TP: 1 };
+
+/** RG-02 : grille normale par défaut (6 créneaux de 1 h 30, pause 12:50–13:00). Pas de grille Ramadan par défaut. */
+export const DEFAULT_GRILLE_NORMALE: TimeSlot[] = [
+  { debut: '08:00', fin: '09:30' },
+  { debut: '09:40', fin: '11:10' },
+  { debut: '11:20', fin: '12:50' },
+  { debut: '13:00', fin: '14:30' },
+  { debut: '14:40', fin: '16:10' },
+  { debut: '16:20', fin: '17:50' },
+];
 export const DEFAULT_GRADES = ['Professeur', 'MCA', 'MCB', 'MAA', 'MAB'];
 
 /**
@@ -91,12 +102,17 @@ export async function loadGrilles(
     .select('*')
     .eq('departement', departement);
   if (error) {
-    if (isMissingRelation(error)) return { normale: null, ramadan: null };
+    if (isMissingRelation(error)) return { normale: null, ramadan: null }; // migration absente : saisie libre
     throw new HttpError(500, error.message);
   }
   const grilles = (data || []).map(mapGrille);
   return {
-    normale: grilles.find((g) => g.type === 'normale' && g.creneaux.length) || null,
+    normale: grilles.find((g) => g.type === 'normale' && g.creneaux.length) || {
+      departement,
+      type: 'normale',
+      creneaux: DEFAULT_GRILLE_NORMALE,
+      pause: { debut: '12:50', fin: '13:00' },
+    },
     ramadan: grilles.find((g) => g.type === 'ramadan' && g.creneaux.length) || null,
   };
 }
@@ -183,6 +199,7 @@ export async function loadPonderations(departement: string): Promise<Record<Sess
   for (const row of data || []) {
     result[row.type as SessionType] = Number(row.coefficient);
   }
+  result.CM = 1; // RG-15 : le CM n'est pas pondéré
   return result;
 }
 
@@ -231,7 +248,7 @@ export async function savePonderations(
   const rows = (['CM', 'TD', 'TP'] as SessionType[]).map((type) => ({
     departement,
     type,
-    coefficient: input[type],
+    coefficient: type === 'CM' ? 1 : input[type],
     updated_at: now,
   }));
   const { error } = await supabase.from('ponderations').upsert(rows, { onConflict: 'departement,type' });

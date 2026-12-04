@@ -41,12 +41,18 @@ test('calendrier : jours fériés et vacances bloqués, jours ouvrés libres', (
   assert.equal(calendar.isRamadan('2027-03-10'), false);
 });
 
-test('grille : un créneau hors grille est refusé', () => {
+test('grille : un créneau loin de la grille est refusé', () => {
   const calendar = buildCalendarContext(periodes);
   assert.throws(
-    () => resolveSlotForDate({ creneau: { debut: '09:00', fin: '10:30' }, jour: '2027-01-13', grilles, calendar }),
+    () => resolveSlotForDate({ creneau: { debut: '14:00', fin: '15:30' }, jour: '2027-01-13', grilles, calendar }),
     /grille horaire/,
   );
+});
+
+test('grille : un créneau proche (glisser-déposer) est aligné sur le créneau le plus proche', () => {
+  const calendar = buildCalendarContext(periodes);
+  const result = resolveSlotForDate({ creneau: { debut: '10:00', fin: '11:30' }, jour: '2027-01-13', grilles, calendar });
+  assert.deepEqual(result.creneau, { debut: '10:15', fin: '11:45' });
 });
 
 test('grille : pendant le Ramadan, la séance passe sur le créneau de même rang', () => {

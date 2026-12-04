@@ -9,13 +9,14 @@ import type {
   VoeuChoix,
   VoeuTeacherStatus,
 } from '../../shared/types.js';
-import { DEFAULT_SEMESTER_WEEKS, formatSectionLabel, getSectionKey } from '../../shared/timetable.js';
+import { formatSectionLabel, getSectionKey } from '../../shared/timetable.js';
 import { mapGroup, mapModule, supabase } from '../supabase.js';
 import { canManageDepartment } from '../rbac.js';
 import { HttpError } from '../utils.js';
 import { writeAudit } from './audit.js';
-import { notifyN2Faculty, notifyUser } from './notifications.js';
+import { notifyN1Department, notifyN2Faculty, notifyUser } from './notifications.js';
 import { listFacultyDepartments, loadCharges, loadPonderations } from './settings.js';
+import { emailUser, longDate } from './mailer.js';
 
 /** Charge de référence appliquée quand le grade de l'enseignant n'est pas paramétré. */
 const FALLBACK_CHARGE = 9;
@@ -31,6 +32,7 @@ function mapCampaign(row: Record<string, unknown>): VoeuCampaignDept {
     departement: String(row.departement || ''),
     semestre: String(row.semestre || ''),
     dateLimite: row.date_limite ? String(row.date_limite) : null,
+    dateOuverture: row.date_ouverture ? String(row.date_ouverture) : null,
     statut: row.statut as VoeuCampaignDept['statut'],
     affectationStatut: (row.affectation_statut as VoeuCampaignDept['affectationStatut']) || 'aucune',
     relanceAt: row.relance_at ? String(row.relance_at) : null,
@@ -130,7 +132,7 @@ export async function listDeptCampaigns(actor: AuthUser): Promise<VoeuCampaignDe
 }
 
 export async function createDeptCampaign(
-  input: { titre: string; semestre: string; dateLimite?: string | null },
+  input: { titre: string; semestre: string; dateLimite?: string | null; dateOuverture?: string | null },
   actor: AuthUser,
 ): Promise<VoeuCampaignDept> {
   const departement = actor.departement || '';
@@ -153,6 +155,7 @@ export async function createDeptCampaign(
       semestre: input.semestre,
       titre: input.titre,
       date_limite: input.dateLimite || null,
+      date_ouverture: input.dateOuverture || new Date().toISOString().slice(0, 10),
       ouvert_par: actor.uid,
       statut: 'ouverte',
     })
@@ -171,6 +174,16 @@ export async function createDeptCampaign(
       }),
     ),
   );
+  for (const t of teachers) {
+    emailUser(t.id, {
+      subject: `Campagne de vœux ouverte — ${campaign.titre}`,
+      heading: 'Remplissez votre fiche de vœux',
+      message: `Le chef de département a ouvert la campagne de vœux du ${departement}. Classez au moins 3 choix (matière, type CM/TD/TP) et indiquez vos créneaux indisponibles.`,
+      details: [campaign.dateLimite ? `Date limite : ${longDate(campaign.dateLimite)}` : 'Pas de date limite fixée'],
+      actionLabel: 'Remplir ma fiche',
+      actionPath: '/voeux',
+    });
+  }
   await writeAudit({ actor, action: 'VOEUX_CAMPAGNE_OUVERTE', entite: 'voeu_campagne', entiteId: campaign.id, metadata: input });
   return campaign;
 }
@@ -180,6 +193,7 @@ export async function getCampaignDetail(id: string, actor: AuthUser): Promise<{
   modules: Module[];
   enseignants: VoeuTeacherStatus[];
   maFiche: VoeuChoix[];
+  mesIndisponibles: { jour: number; debut: string; fin: string }[];
 }> {
   const campagne = await getCampaign(id);
   await assertCanRead(campagne, actor);
@@ -203,8 +217,10 @@ export async function getCampaignDetail(id: string, actor: AuthUser): Promise<{
           choix: countByTeacher.get(t.id) || 0,
           soumis: (countByTeacher.get(t.id) || 0) > 0,
         }));
-  const maFiche = rows.filter((r) => String(r.enseignant_id) === actor.uid).map((r) => mapChoix(r, moduleMap));
-  return { campagne, modules, enseignants, maFiche };
+  const mine = rows.filter((r) => String(r.enseignant_id) === actor.uid);
+  const maFiche = mine.map((r) => mapChoix(r, moduleMap));
+  const mesIndisponibles = Array.isArray(mine[0]?.indisponibles) ? (mine[0].indisponibles as { jour: number; debut: string; fin: string }[]) : [];
+  return { campagne, modules, enseignants, maFiche, mesIndisponibles };
 }
 
 /** V-02 : fiche de vœux de l'enseignant (remplace la précédente tant que la campagne est ouverte). */
@@ -212,7 +228,10 @@ export async function submitFiche(
   id: string,
   choix: { moduleId: string; typeCours: SessionType; rang: number; creneaux: { debut: string; fin: string }[]; contraintes: string }[],
   actor: AuthUser,
+  indisponibles: { jour: number; debut: string; fin: string }[] = [],
 ): Promise<VoeuChoix[]> {
+  // RG-17 : au moins 3 choix classés.
+  if (choix.length < 3) throw new HttpError(422, 'RG-17 La fiche de vœux doit contenir au moins 3 choix classés.');
   const campagne = await getCampaign(id);
   if (actor.role !== 'A2' || actor.departement !== campagne.departement) {
     throw new HttpError(403, 'Seuls les enseignants du département remplissent cette fiche.');
@@ -248,6 +267,7 @@ export async function submitFiche(
         rang: c.rang,
         creneau: c.creneaux,
         contraintes: c.contraintes,
+        indisponibles,
         statut: 'soumis',
         created_at: now,
         updated_at: now,
@@ -255,7 +275,15 @@ export async function submitFiche(
     );
     if (error) throw new HttpError(500, error.message);
   }
-  await writeAudit({ actor, action: 'VOEUX_FICHE_SOUMISE', entite: 'voeu_campagne', entiteId: id, metadata: { choix: choix.length } });
+  await writeAudit({ actor, action: 'VOEUX_FICHE_SOUMISE', entite: 'voeu_campagne', entiteId: id, metadata: { choix: choix.length, indisponibles: indisponibles.length } });
+  // M4 : « Fiche de vœux soumise » → chef de département.
+  const { data: me } = await supabase.from('users').select('nom').eq('id', actor.uid).maybeSingle();
+  await notifyN1Department(campagne.departement, {
+    type: 'voeux',
+    titre: 'Fiche de vœux soumise',
+    message: `${me?.nom || 'Un enseignant'} a soumis sa fiche (${choix.length} choix) pour « ${campagne.titre} ».`,
+    lien: '/voeux',
+  });
   return (await getCampaignDetail(id, actor)).maFiche;
 }
 
@@ -276,6 +304,16 @@ export async function remindTeachers(id: string, actor: AuthUser): Promise<{ rel
       }),
     ),
   );
+  for (const t of pending) {
+    emailUser(t.enseignantId, {
+      subject: `Relance : fiche de vœux à remplir — ${campagne.titre}`,
+      heading: 'Votre fiche de vœux n’est pas encore remplie',
+      message: 'Sans fiche, vos enseignements seront affectés sans tenir compte de vos préférences.',
+      details: [campagne.dateLimite ? `Clôture : ${longDate(campagne.dateLimite)}` : 'Clôture prochaine'],
+      actionLabel: 'Remplir ma fiche',
+      actionPath: '/voeux',
+    });
+  }
   await supabase.from('campagnes_voeux').update({ relance_at: new Date().toISOString() }).eq('id', id);
   await writeAudit({ actor, action: 'VOEUX_RELANCE', entite: 'voeu_campagne', entiteId: id, metadata: { relances: pending.length } });
   return { relances: pending.length };
@@ -314,7 +352,8 @@ async function buildUnits(departement: string, modules: Module[]): Promise<Unit[
     const modGroups = groups.filter((g) => g.niveau === mod.niveau && g.specialite === mod.specialite);
     const sections = new Map<string, string>();
     for (const g of modGroups) sections.set(getSectionKey(g), formatSectionLabel(g));
-    const weekly = (volume: number) => round2(volume / DEFAULT_SEMESTER_WEEKS);
+    // Un besoin = une séance hebdomadaire de 1 h 30 (CM par section, TD / TP par groupe) — RG-15.
+    const weekly = (_volume: number) => 1.5;
     if (mod.volumes.cm > 0) {
       for (const [key, label] of sections) {
         units.push({ moduleId: mod.id, moduleIntitule: mod.intitule, type: 'CM', cible: key, cibleLibelle: label, heuresHebdo: weekly(mod.volumes.cm) });
@@ -447,7 +486,7 @@ export async function getAffectationOverview(id: string, actor: AuthUser): Promi
 /** V-05 : ajustement manuel — enseignant du département ou vacataire. */
 export async function assignAffectation(
   affectationId: string,
-  input: { enseignantId?: string | null; vacataireNom?: string | null },
+  input: { enseignantId?: string | null; vacataireNom?: string | null; motif?: string | null },
   actor: AuthUser,
 ): Promise<Affectation> {
   const { data: row, error: readError } = await supabase.from('affectations').select('*').eq('id', affectationId).maybeSingle();
@@ -456,7 +495,7 @@ export async function assignAffectation(
   const current = mapAffectation(row);
   const campagne = await getCampaign(current.campagneId);
   assertManager(campagne, actor);
-  if (campagne.affectationStatut === 'validee') throw new HttpError(409, 'L’affectation est validée : elle n’est plus modifiable.');
+  const afterValidation = campagne.affectationStatut === 'validee';
 
   let patch: Record<string, unknown>;
   if (input.vacataireNom && input.vacataireNom.trim()) {
@@ -468,10 +507,68 @@ export async function assignAffectation(
   } else {
     patch = { enseignant_id: null, enseignant_nom: null, vacataire: false, origine: 'manuel', rang_voeu: null };
   }
+  if (afterValidation) patch.statut = 'validee';
   const { data, error } = await supabase.from('affectations').update(patch).eq('id', affectationId).select('*').single();
   if (error) throw new HttpError(500, error.message);
-  await writeAudit({ actor, action: 'AFFECTATION_MODIFIEE', entite: 'affectation', entiteId: affectationId, metadata: { ...input } });
-  return mapAffectation(data);
+  const updated = mapAffectation(data);
+  // V-06 / RG-16 : après validation, toute modification est tracée (avant / après) et notifiée.
+  await writeAudit({
+    actor,
+    action: afterValidation ? 'AFFECTATION_MODIFIEE_APRES_VALIDATION' : 'AFFECTATION_MODIFIEE',
+    entite: 'affectation',
+    entiteId: affectationId,
+    metadata: { avant: { enseignant: current.enseignantNom, vacataire: current.vacataire }, apres: { enseignant: updated.enseignantNom, vacataire: updated.vacataire }, motif: input.motif || null },
+  });
+  if (afterValidation) {
+    const unit = `${updated.moduleIntitule} (${updated.type}, ${updated.cibleLibelle})`;
+    if (current.enseignantId && current.enseignantId !== updated.enseignantId) {
+      await notifyUser(current.enseignantId, {
+        type: 'affectation',
+        titre: 'Charge modifiée',
+        message: `${unit} ne fait plus partie de votre charge.${input.motif ? ` Motif : ${input.motif}` : ''}`,
+        lien: '/voeux',
+      });
+    }
+    if (updated.enseignantId && updated.enseignantId !== current.enseignantId) {
+      emailUser(updated.enseignantId, {
+        subject: 'Charge modifiée après validation',
+        heading: 'Un enseignement vous est affecté',
+        message: `Le chef de département vous affecte ${unit}.${input.motif ? ` Motif : ${input.motif}` : ''}`,
+        actionPath: '/voeux',
+      });
+      await notifyUser(updated.enseignantId, {
+        type: 'affectation',
+        titre: 'Charge modifiée',
+        message: `${unit} vous est affecté(e).${input.motif ? ` Motif : ${input.motif}` : ''}`,
+        lien: '/voeux',
+      });
+    }
+  }
+  return updated;
+}
+
+/** RG-17 / V-03 : relance automatique des retardataires deux jours avant la clôture. */
+export async function autoRemindCampaigns(): Promise<number> {
+  const inTwoDays = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const { data, error } = await supabase
+    .from('campagnes_voeux')
+    .select('*')
+    .is('module_id', null)
+    .eq('statut', 'ouverte')
+    .is('relance_at', null)
+    .lte('date_limite', inTwoDays);
+  if (error || !data?.length) return 0;
+  let total = 0;
+  for (const row of data) {
+    const campagne = mapCampaign(row);
+    const system = { uid: String(row.ouvert_par), role: 'N1' as const, departement: campagne.departement, email: 'systeme' };
+    try {
+      total += (await remindTeachers(campagne.id, system)).relances;
+    } catch {
+      // campagne incohérente : ignorée, réessayée au prochain passage
+    }
+  }
+  return total;
 }
 
 /** V-06 : validation de l'affectation (toutes les unités doivent être couvertes). */
@@ -493,6 +590,15 @@ export async function validateAffectation(id: string, actor: AuthUser): Promise<
 
   for (const charge of overview.charges) {
     if (charge.vacataire) continue;
+    const units = overview.affectations.filter((a) => a.enseignantId === charge.enseignantId);
+    emailUser(charge.enseignantId, {
+      subject: `Votre charge définitive — ${campagne.titre}`,
+      heading: 'Affectation des enseignements validée',
+      message: `Votre charge hebdomadaire est de ${charge.heuresHebdo} h (${charge.heuresBase} h de base, référence ${charge.chargeReference} h)${charge.heuresComplementaires > 0 ? `, dont ${charge.heuresComplementaires} h complémentaires` : ''}.`,
+      details: units.map((a) => `${a.moduleIntitule} — ${a.type} — ${a.cibleLibelle} (${a.heuresHebdo} h)`),
+      actionLabel: 'Voir ma charge',
+      actionPath: '/voeux',
+    });
     await notifyUser(charge.enseignantId, {
       type: 'affectation',
       titre: 'Affectation des enseignements validée',

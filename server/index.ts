@@ -8,6 +8,7 @@ import { openapi } from './openapi.js';
 import apiRouter from './routes/api.js';
 import { getLanIpv4Addresses } from './network.js';
 import { startAbsenceDetectionLoop } from './services/teacherAbsences.js';
+import { autoRemindCampaigns } from './services/voeuxDept.js';
 import {
   JUSTIFICATIONS_BUCKET,
   RESOURCES_BUCKET,
@@ -91,6 +92,10 @@ if (fs.existsSync(dist)) {
 
 // RG-14 : détection automatique des absences enseignants (aucun appel 15 min après le début).
 startAbsenceDetectionLoop();
+// RG-17 : relance automatique des fiches de vœux deux jours avant la clôture (vérifiée toutes les heures).
+const remind = () => void autoRemindCampaigns().catch(() => undefined);
+setTimeout(remind, 10_000);
+setInterval(remind, 60 * 60_000).unref();
 
 ensureStorageBuckets().catch((error) => {
   console.warn(

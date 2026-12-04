@@ -17,6 +17,9 @@ const MAP: Record<string, { label: string; color: 'success' | 'warning' | 'error
   regularisee: { label: 'Régularisée', color: 'info' },
   justifiee: { label: 'Justifiée', color: 'success' },
   injustifiee: { label: 'Non justifiée', color: 'error' },
+  levee: { label: 'Levée', color: 'default' },
+  absent_presume: { label: 'Enseignant absent présumé', color: 'warning' },
+  enseignant_absent: { label: 'Enseignant absent', color: 'error' },
   // Dettes
   a_choisir: { label: 'Groupe à choisir', color: 'warning' },
   inscrit: { label: 'Inscrit', color: 'success' },

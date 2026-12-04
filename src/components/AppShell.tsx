@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Avatar from '@mui/material/Avatar';
+import Button from '@mui/material/Button';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Drawer from '@mui/material/Drawer';
@@ -24,11 +25,19 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import SecurityIcon from '@mui/icons-material/Security';
 import TuneIcon from '@mui/icons-material/Tune';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import PersonOffIcon from '@mui/icons-material/PersonOff';
 import SchoolIcon from '@mui/icons-material/School';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import InsightsIcon from '@mui/icons-material/Insights';
+import WorkHistoryIcon from '@mui/icons-material/WorkHistory';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import BottomNavigation from '@mui/material/BottomNavigation';
+import BottomNavigationAction from '@mui/material/BottomNavigationAction';
+import Paper from '@mui/material/Paper';
+import ListSubheader from '@mui/material/ListSubheader';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
@@ -38,6 +47,7 @@ import { useI18n, type Lang } from '../i18n';
 import { brand, fonts } from '../theme';
 import { BrandLogo } from './Brand';
 import { NotificationBell } from './NotificationBell';
+import { BrowserNotifPrompt } from './BrowserNotifications';
 
 const DRAWER_WIDTH = 264;
 const DRAWER_COLLAPSED_WIDTH = 80;
@@ -58,20 +68,46 @@ export function AppShell() {
   // On persistent layouts the navigation is always a compact icon rail. It
   // expands over the content while the pointer is inside, then collapses again.
   const sidebarExpanded = !desktop || sidebarHovered;
-  const nav = [
-    { to: '/', label: t.dashboard, icon: <DashboardIcon />, roles: ['A1', 'A2', 'A3', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/emploi-du-temps', label: t.timetable, icon: <CalendarMonthIcon />, roles: ['A1', 'A2', 'A3', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/mes-absences', label: t.myAbsences, icon: <FactCheckIcon />, roles: ['A1'] as Role[] },
-    { to: '/justificatifs', label: t.justifications, icon: <FactCheckIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
-    { to: '/ressources', label: t.resources, icon: <FolderOpenIcon />, roles: ['A1', 'A2', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/emd', label: tr('Examens (EMD)'), icon: <EventNoteIcon />, roles: ['A1', 'A2', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/absences-enseignants', label: tr('Absences enseignants'), icon: <PersonOffIcon />, roles: ['A2', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/voeux', label: tr('Vœux & affectation'), icon: <AssignmentIndIcon />, roles: ['A2', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/dettes', label: role === 'A1' ? tr('Mes dettes') : tr('Étudiants endettés'), icon: <SchoolIcon />, roles: ['A1', 'N1', 'N2', 'N3'] as Role[] },
-    { to: '/editions', label: tr('Éditions'), icon: <PictureAsPdfIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
-    { to: '/parametres', label: tr('Paramètres'), icon: <TuneIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
-    { to: '/audit', label: t.audit, icon: <SecurityIcon />, roles: ['N1', 'N2', 'N3'] as Role[] },
-  ].filter((item) => role && item.roles.includes(role));
+  type NavGroup = 'pilotage' | 'planning' | 'suivi' | 'gestion';
+  const ALL: Role[] = ['A1', 'A2', 'A3', 'N1', 'N2', 'N3'];
+  const MANAGERS: Role[] = ['N1', 'N2', 'N3'];
+  interface NavItem { to: string; label: string; short: string; icon: ReactElement; roles: Role[]; group: NavGroup }
+  const navAll: NavItem[] = [
+    { to: '/', label: t.dashboard, short: tr('Accueil'), icon: <DashboardIcon />, roles: ALL, group: 'pilotage' },
+    { to: '/statistiques', label: tr('Statistiques'), short: tr('Stats'), icon: <InsightsIcon />, roles: MANAGERS, group: 'pilotage' },
+    { to: '/charges', label: tr('Charges des enseignants'), short: tr('Charges'), icon: <WorkHistoryIcon />, roles: MANAGERS, group: 'pilotage' },
+    { to: '/emploi-du-temps', label: t.timetable, short: tr('EDT'), icon: <CalendarMonthIcon />, roles: ALL, group: 'planning' },
+    { to: '/emd', label: tr('Examens (EMD)'), short: tr('EMD'), icon: <EventNoteIcon />, roles: ['A1', 'A2', 'N1', 'N2', 'N3'], group: 'planning' },
+    { to: '/calendrier', label: tr('Calendrier universitaire'), short: tr('Calendrier'), icon: <EventAvailableIcon />, roles: ['A1', 'A2', 'A3'], group: 'planning' },
+    { to: '/mes-absences', label: t.myAbsences, short: tr('Absences'), icon: <FactCheckIcon />, roles: ['A1'], group: 'suivi' },
+    { to: '/justificatifs', label: t.justifications, short: tr('Justificatifs'), icon: <FactCheckIcon />, roles: MANAGERS, group: 'suivi' },
+    { to: '/absences-enseignants', label: tr('Absences enseignants'), short: tr('Absences'), icon: <PersonOffIcon />, roles: ['A2', 'N1', 'N2', 'N3'], group: 'suivi' },
+    { to: '/dettes', label: role === 'A1' ? tr('Mes dettes') : tr('Étudiants endettés'), short: tr('Dettes'), icon: <SchoolIcon />, roles: ['A1', 'N1', 'N2', 'N3'], group: 'suivi' },
+    { to: '/ressources', label: t.resources, short: tr('Cours'), icon: <FolderOpenIcon />, roles: ['A1', 'A2', 'N1', 'N2', 'N3'], group: 'suivi' },
+    { to: '/voeux', label: tr('Vœux & affectation'), short: tr('Vœux'), icon: <AssignmentIndIcon />, roles: ['A2', 'N1', 'N2', 'N3'], group: 'gestion' },
+    { to: '/editions', label: tr('Éditions'), short: tr('Éditions'), icon: <PictureAsPdfIcon />, roles: ALL, group: 'gestion' },
+    { to: '/parametres', label: tr('Paramètres'), short: tr('Réglages'), icon: <TuneIcon />, roles: MANAGERS, group: 'gestion' },
+    { to: '/audit', label: t.audit, short: tr('Journal'), icon: <SecurityIcon />, roles: MANAGERS, group: 'gestion' },
+  ];
+  const nav = navAll.filter((item) => role && item.roles.includes(role));
+  const GROUP_LABELS: Record<NavGroup, string> = {
+    pilotage: tr('Pilotage'),
+    planning: tr('Planning'),
+    suivi: tr('Suivi'),
+    gestion: tr('Gestion'),
+  };
+  const isActive = (to: string) => (to === '/' ? location.pathname === '/' : location.pathname.startsWith(to));
+  // Barre du bas sur téléphone : les 4 écrans les plus utiles pour chaque profil, puis « Plus ».
+  const BOTTOM: Record<Role, string[]> = {
+    A1: ['/', '/emploi-du-temps', '/mes-absences', '/emd'],
+    A2: ['/', '/emploi-du-temps', '/absences-enseignants', '/voeux'],
+    A3: ['/', '/emploi-du-temps'],
+    N1: ['/', '/statistiques', '/emploi-du-temps', '/justificatifs'],
+    N2: ['/', '/statistiques', '/charges', '/justificatifs'],
+    N3: ['/', '/statistiques', '/charges', '/emploi-du-temps'],
+  };
+  const bottomItems = role ? nav.filter((item) => BOTTOM[role].includes(item.to)) : [];
+  const bottomValue = bottomItems.find((item) => isActive(item.to))?.to ?? (mobileOpen ? 'menu' : false);
   const displayName = profile?.nom || claims?.role || 'Utilisateur';
   const initials = displayName
     .split(' ')
@@ -119,12 +155,23 @@ export function AppShell() {
           size={sidebarExpanded ? 50 : 38}
         />
       </Box>
-      <List sx={{ px: sidebarExpanded ? 1.25 : 1, py: 1.5, flex: 1 }}>
-        {nav.map((item) => {
-          const active = location.pathname === item.to;
+      <List sx={{ px: sidebarExpanded ? 1.25 : 1, py: 1, flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+        {nav.map((item, index) => {
+          const active = isActive(item.to);
+          const newGroup = index === 0 || nav[index - 1].group !== item.group;
           return (
+            <Box key={item.to}>
+            {newGroup && (sidebarExpanded ? (
+              <ListSubheader
+                disableSticky
+                sx={{ bgcolor: 'transparent', color: alpha('#fff', 0.42), fontSize: '0.7rem', fontWeight: 600, lineHeight: '28px', mt: index ? 1 : 0, px: 1.75 }}
+              >
+                {GROUP_LABELS[item.group]}
+              </ListSubheader>
+            ) : index > 0 ? (
+              <Divider sx={{ borderColor: alpha('#fff', 0.08), my: 1, mx: 1 }} />
+            ) : null)}
             <ListItemButton
-              key={item.to}
               component={RouterLink}
               to={item.to}
               selected={active}
@@ -136,6 +183,7 @@ export function AppShell() {
                 mb: 0.25,
                 px: sidebarExpanded ? 1.75 : 0,
                 py: 1,
+                minHeight: 44,
                 borderRadius: '6px',
                 justifyContent: sidebarExpanded ? 'flex-start' : 'center',
                 color: alpha('#fff', active ? 1 : 0.7),
@@ -166,6 +214,7 @@ export function AppShell() {
               <ListItemIcon>{item.icon}</ListItemIcon>
               {sidebarExpanded && <ListItemText primary={item.label} />}
             </ListItemButton>
+            </Box>
           );
         })}
       </List>
@@ -331,6 +380,13 @@ export function AppShell() {
               </Box>
             </MenuItem>
             <Divider />
+            <MenuItem disableRipple sx={{ display: { xs: 'flex', sm: 'none' }, gap: 1 }}>
+              {(['fr', 'en', 'ar'] as Lang[]).map((code) => (
+                <Button key={code} size="small" variant={lang === code ? 'contained' : 'outlined'} onClick={() => setLang(code)} sx={{ minWidth: 48 }}>
+                  {code.toUpperCase()}
+                </Button>
+              ))}
+            </MenuItem>
             <MenuItem
               onClick={() => {
                 setUserMenu(null);
@@ -401,6 +457,7 @@ export function AppShell() {
         sx={{
           flexGrow: 1,
           p: { xs: 2, sm: 3, md: 4 },
+          pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', sm: 3, md: 4 },
           width: { sm: `calc(100% - ${DRAWER_COLLAPSED_WIDTH}px)` },
           mt: `${APPBAR_HEIGHT}px`,
           minWidth: 0,
@@ -410,6 +467,46 @@ export function AppShell() {
           <Outlet />
         </Box>
       </Box>
+
+      <BrowserNotifPrompt />
+
+      {!desktop && bottomItems.length > 0 && (
+        <Paper
+          className="no-print"
+          elevation={8}
+          component="nav"
+          aria-label={tr('Navigation principale')}
+          sx={{
+            position: 'fixed',
+            insetInline: 0,
+            bottom: 0,
+            zIndex: theme.zIndex.appBar,
+            pb: 'env(safe-area-inset-bottom)',
+            borderTop: `1px solid ${brand.border}`,
+          }}
+        >
+          <BottomNavigation showLabels value={bottomValue} sx={{ height: 64 }}>
+            {bottomItems.map((item) => (
+              <BottomNavigationAction
+                key={item.to}
+                value={item.to}
+                label={item.short}
+                icon={item.icon}
+                component={RouterLink}
+                to={item.to}
+                sx={{ minWidth: 0, px: 0.5, '& .MuiBottomNavigationAction-label': { fontSize: '0.72rem' } }}
+              />
+            ))}
+            <BottomNavigationAction
+              value="menu"
+              label={tr('Plus')}
+              icon={<MoreHorizIcon />}
+              onClick={() => setMobileOpen(true)}
+              sx={{ minWidth: 0, px: 0.5, '& .MuiBottomNavigationAction-label': { fontSize: '0.72rem' } }}
+            />
+          </BottomNavigation>
+        </Paper>
+      )}
     </Box>
   );
 }

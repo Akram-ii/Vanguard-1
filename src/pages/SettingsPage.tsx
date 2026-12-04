@@ -226,7 +226,7 @@ function ChargesPanel({ settings, onSaved }: { settings: DepartmentSettings; onS
         <CardContent>
           <Typography variant="h3" sx={{ mb: 0.5 }}>{tr('Pondérations')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {tr('Une heure de chaque type compte pour ce nombre d’heures de base dans la charge d’un enseignant.')}
+            {tr('Volume hebdomadaire (RG-15) = (Nb CM + Nb TD × pondération TD + Nb TP × pondération TP) × 1,5 h.')}
           </Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             {(['CM', 'TD', 'TP'] as const).map((type) => (
@@ -235,7 +235,9 @@ function ChargesPanel({ settings, onSaved }: { settings: DepartmentSettings; onS
                 label={`${type} (${tr('coefficient')})`}
                 type="number"
                 size="small"
-                value={coef[type] ?? ''}
+                disabled={type === 'CM'}
+                helperText={type === 'CM' ? tr('Fixé à 1 (RG-15)') : undefined}
+                value={type === 'CM' ? 1 : coef[type] ?? ''}
                 onChange={(e) => setCoef({ ...coef, [type]: Number(e.target.value) })}
                 inputProps={{ min: 0.1, max: 5, step: 0.05 }}
               />
@@ -504,7 +506,7 @@ function SallesPanel({ onSaved }: { onSaved: (message: string) => void }) {
 // Calendrier universitaire (N3)
 // ---------------------------------------------------------------------------
 
-function CalendrierPanel({ onSaved }: { onSaved: (message: string) => void }) {
+export function CalendrierPanel({ onSaved }: { onSaved: (message: string) => void }) {
   const { tr, lang } = useI18n();
   const { role } = useAuth();
   const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';

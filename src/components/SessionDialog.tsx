@@ -65,7 +65,7 @@ export function SessionDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: (mode: 'create' | 'edit') => void;
+  onCreated: (mode: 'create' | 'edit', warnings?: string[]) => void;
   onDeleteDraft?: (session: Session) => void;
   editingSession?: Session | null;
   defaultWeekStart?: string;
@@ -263,17 +263,17 @@ export function SessionDialog({
         scope: editingSession?.isWeekly ? editScope : 'single',
       };
       if (editingSession) {
-        await apiFetch(`/sessions/${editingSession.id}`, {
+        const saved = await apiFetch<Session>(`/sessions/${editingSession.id}`, {
           method: 'PATCH',
           body: JSON.stringify(payload),
         });
-        onCreated('edit');
+        onCreated('edit', saved.warnings);
       } else {
-        await apiFetch('/sessions', {
+        const saved = await apiFetch<Session>('/sessions', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        onCreated('create');
+        onCreated('create', saved.warnings);
       }
       onClose();
     } catch (err) {

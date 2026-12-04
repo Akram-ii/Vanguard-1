@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import type { AuthUser } from '../auth.js';
 import { mapRoom, supabase } from '../supabase.js';
@@ -36,7 +37,7 @@ import {
   setDepartmentRooms,
   updateModuleAttendanceSettings,
 } from '../services/settings.js';
-import { movePublishedSession, replaceSessionTeacher } from '../services/sessions.js';
+import { getConflictReport, movePublishedSession, replaceSessionTeacher } from '../services/sessions.js';
 import { cancelEmd, createEmd, deleteEmd, listEmds, publishEmds } from '../services/emd.js';
 import {
   decideTeacherAbsence,
@@ -68,8 +69,12 @@ import {
   validateAffectation,
 } from '../services/voeuxDept.js';
 import { getIndicators } from '../services/indicators.js';
+import { buildAttendanceSheet, importAttendanceSheet } from '../services/attendanceSheet.js';
+import { getRoomOccupancy, getStatsOverview, getTeacherLoads } from '../services/stats.js';
+import { deletePushSubscription, getPushPublicKey, savePushSubscription, sendPushToUser } from '../services/push.js';
 
 const router = Router();
+const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const DEFAULT_SEMESTER = '2026-S1';
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> {
@@ -214,6 +219,33 @@ router.delete(
 // ---------------------------------------------------------------------------
 // Séances publiées : déplacement et remplacement
 // ---------------------------------------------------------------------------
+
+// Feuille d'appel Excel : téléchargement puis import (Prénom, Nom, Présence oui/non).
+router.get(
+  '/sessions/:id/attendance-sheet',
+  asyncHandler(async (req, res) => {
+    const { buffer, filename } = await buildAttendanceSheet(String(req.params.id), actorOf(req));
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  }),
+);
+
+router.post(
+  '/sessions/:id/attendance-sheet',
+  sheetUpload.single('fichier'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(422, 'Fichier Excel obligatoire.');
+    res.json(await importAttendanceSheet(String(req.params.id), req.file.buffer, actorOf(req)));
+  }),
+);
+
+router.get(
+  '/timetable/conflicts',
+  asyncHandler(async (req, res) => {
+    res.json(await getConflictReport(actorOf(req), semestreOf(req.query.semestre)));
+  }),
+);
 
 router.post(
   '/sessions/:id/move',
@@ -401,7 +433,8 @@ router.get(
 router.put(
   '/voeux-dept/:id/fiche',
   asyncHandler(async (req, res) => {
-    res.json(await submitFiche(String(req.params.id), parse(ficheVoeuxSchema, req.body).choix, actorOf(req)));
+    const fiche = parse(ficheVoeuxSchema, req.body);
+    res.json(await submitFiche(String(req.params.id), fiche.choix, actorOf(req), fiche.indisponibles));
   }),
 );
 
@@ -455,6 +488,71 @@ router.get(
   '/indicators',
   asyncHandler(async (req, res) => {
     res.json(await getIndicators(actorOf(req), semestreOf(req.query.semestre)));
+  }),
+);
+
+// Statistiques (graphiques N1 / N2 / N3) et charges des enseignants depuis l'EDT.
+router.get(
+  '/stats/overview',
+  asyncHandler(async (req, res) => {
+    res.json(await getStatsOverview(actorOf(req), req.query.departement ? String(req.query.departement) : undefined));
+  }),
+);
+
+router.get(
+  '/stats/salles',
+  asyncHandler(async (req, res) => {
+    const actor = actorOf(req);
+    // D-04 : le personnel ATS consulte aussi le plan d'occupation (support logistique).
+    const viewer = actor.role === 'A3' ? { ...actor, role: 'N3' as const } : actor;
+    res.json(await getRoomOccupancy(viewer, req.query.departement ? String(req.query.departement) : undefined, req.query.salle ? String(req.query.salle) : undefined));
+  }),
+);
+
+router.get(
+  '/stats/charges',
+  asyncHandler(async (req, res) => {
+    res.json(await getTeacherLoads(actorOf(req), req.query.departement ? String(req.query.departement) : undefined));
+  }),
+);
+
+// Notifications du navigateur (Web Push)
+router.get('/push/public-key', (_req, res) => {
+  res.json({ publicKey: getPushPublicKey() });
+});
+
+router.post(
+  '/push/subscribe',
+  asyncHandler(async (req, res) => {
+    const sub = parse(
+      z.object({ endpoint: z.string().url(), keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }) }),
+      req.body?.subscription,
+    );
+    await savePushSubscription(actorOf(req).uid, sub, String(req.headers['user-agent'] || ''));
+    res.status(201).json({ ok: true });
+  }),
+);
+
+router.post(
+  '/push/unsubscribe',
+  asyncHandler(async (req, res) => {
+    const { endpoint } = parse(z.object({ endpoint: z.string().url() }), req.body);
+    await deletePushSubscription(actorOf(req).uid, endpoint);
+    res.json({ ok: true });
+  }),
+);
+
+/** Notification d'essai sur les appareils de l'utilisateur connecté. */
+router.post(
+  '/push/test',
+  asyncHandler(async (req, res) => {
+    await sendPushToUser(actorOf(req).uid, {
+      titre: 'Notifications activées',
+      message: 'Vous recevrez désormais les alertes de R2 Pédagogie, même quand l’onglet est fermé.',
+      lien: '/',
+      type: 'systeme',
+    });
+    res.json({ ok: true });
   }),
 );
 

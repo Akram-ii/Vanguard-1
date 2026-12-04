@@ -16,6 +16,8 @@ import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
+import FileDownloadIcon from '@mui/icons-material/FileDownload';
+import FileUploadIcon from '@mui/icons-material/FileUpload';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import LockIcon from '@mui/icons-material/Lock';
@@ -24,7 +26,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import type { Group, Presence, PresenceStatus, PresenceValidation, Session } from '../../shared/types';
-import { apiFetch } from '../api';
+import { apiFetch, downloadWithAuth } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
@@ -174,6 +176,43 @@ export function AttendancePage() {
   const localPresents = Object.entries(statuses).filter(
     ([id, status]) => rosterStudentIds.has(id) && status === 'present',
   ).length;
+
+  // Feuille Excel : Prénom, Nom, Présence (oui/non) — téléchargement puis import.
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  async function downloadSheet() {
+    if (!id || !roster) return;
+    try {
+      await downloadWithAuth(`/sessions/${id}/attendance-sheet`, `appel-${roster.session.moduleIntitule}-${roster.session.jour}.xlsx`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr('Téléchargement impossible.'));
+    }
+  }
+
+  async function importSheet(file: File) {
+    if (!id) return;
+    setImporting(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('fichier', file);
+      const result = await apiFetch<{ saved: number; ignored: { ligne: number; raison: string }[] }>(`/sessions/${id}/attendance-sheet`, {
+        method: 'POST',
+        body: form,
+      });
+      const ignored = result.ignored.length
+        ? ` ${result.ignored.length} ${tr('ligne(s) ignorée(s)')} : ${result.ignored.slice(0, 3).map((i) => `${tr('ligne')} ${i.ligne} (${i.raison})`).join(' ; ')}`
+        : '';
+      setSnackbar({ message: `${tr('Feuille importée')} : ${result.saved} ${tr('présence(s) enregistrée(s).')}${ignored}`, severity: ignored ? 'warning' : 'success' });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr('Import impossible.'));
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
 
   async function save() {
     if (!id || !roster) return;
@@ -338,6 +377,29 @@ export function AttendancePage() {
                   {tr('Tous présents')}
                 </Button>
               </Stack>
+            </Stack>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
+              <Button variant="outlined" startIcon={<FileDownloadIcon />} onClick={() => void downloadSheet()}>
+                {tr('Télécharger la feuille Excel')}
+              </Button>
+              <Button
+                variant="outlined"
+                startIcon={<FileUploadIcon />}
+                onClick={() => fileInputRef.current?.click()}
+                disabled={!canRecord || Boolean(session.appelClosAt) || importing}
+              >
+                {importing ? tr('Import…') : tr('Importer la feuille remplie')}
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                hidden
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void importSheet(file);
+                }}
+              />
             </Stack>
 
             <Stack spacing={1}>

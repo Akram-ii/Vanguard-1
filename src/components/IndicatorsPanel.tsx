@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import { apiFetch } from '../api';
 import { SEMESTER } from '../constants';
 import { useI18n } from '../i18n';
+import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { StatCard } from './charts';
 
 interface DepartmentIndicators {
@@ -38,11 +39,15 @@ export function IndicatorsPanel() {
   const [rows, setRows] = useState<DepartmentIndicators[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     apiFetch<DepartmentIndicators[]>(`/indicators?semestre=${encodeURIComponent(SEMESTER)}`)
       .then(setRows)
       .catch((err) => setError(err instanceof Error ? err.message : tr('Indicateurs indisponibles.')));
   }, [tr]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useRealtimeTableSync(['presences', 'justificatifs', 'absences_enseignants', 'emds', 'affectations', 'inscriptions_dettes'], load, true, 1500);
 
   if (error) return <Alert severity="warning" sx={{ mb: 3 }}>{error}</Alert>;
   if (!rows?.length) return null;
