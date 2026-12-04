@@ -42,6 +42,11 @@ export const openapi = {
     { name: 'Ressources', description: 'Dépôt, versions, téléchargement et RBAC (M3).' },
     { name: 'Seuils', description: 'Configuration du seuil d’absentéisme par module (P-05).' },
     { name: 'Exclusions', description: 'Instruction N1 et décision N2 (W3 / P-07).' },
+    { name: 'Vœux', description: 'Campagnes de vœux enseignants et soumissions (B-01).' },
+    { name: 'CV', description: 'CV académique structuré et export PDF (B-04).' },
+    { name: 'Affectations', description: 'Calcul des affectations de charges selon les vœux (B-02).' },
+    { name: 'Mémoires', description: 'Suivi des mémoires encadrés par jalons (B-03).' },
+    { name: 'Publications', description: 'Import ORCID et suivi des publications (B-05).' },
     { name: 'Audit', description: 'Journal d’audit horodaté.' },
     { name: 'Mocks', description: 'Simulations R13 / PROGRES et résilience.' },
   ],
@@ -223,6 +228,153 @@ export const openapi = {
           moduleId: { type: 'string' },
           groupeId: { type: 'string' },
           avis: { type: 'string', minLength: 3, maxLength: 1000 },
+        },
+      },
+      VoeuCampaign: {
+        type: 'object',
+        required: ['id', 'moduleId', 'ouvertPar', 'statut', 'createdAt'],
+        properties: {
+          id: { type: 'string' },
+          moduleId: { type: 'string' },
+          moduleIntitule: { type: 'string' },
+          ouvertPar: { type: 'string' },
+          statut: { type: 'string', enum: ['ouverte', 'closee'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          closedAt: { type: 'string', format: 'date-time', nullable: true },
+        },
+      },
+      VoeuSubmission: {
+        type: 'object',
+        required: ['campagneId', 'moduleId', 'niveau', 'typeCours'],
+        properties: {
+          campagneId: { type: 'string' },
+          enseignantId: { type: 'string' },
+          moduleId: { type: 'string' },
+          niveau: { type: 'string' },
+          typeCours: { type: 'string', enum: ['CM', 'TD', 'TP'] },
+          creneaux: { type: 'array', items: { $ref: '#/components/schemas/Creneau' } },
+          contraintes: { type: 'string', maxLength: 1000 },
+        },
+      },
+      VoeuStats: {
+        type: 'object',
+        required: ['campagneId', 'moduleId', 'statut', 'expectedTeachers', 'submitted', 'taux'],
+        properties: {
+          campagneId: { type: 'string' },
+          moduleId: { type: 'string' },
+          moduleIntitule: { type: 'string' },
+          statut: { type: 'string', enum: ['ouverte', 'closee'] },
+          expectedTeachers: { type: 'integer', minimum: 0 },
+          submitted: { type: 'integer', minimum: 0 },
+          taux: { type: 'number', minimum: 0, maximum: 1 },
+        },
+      },
+      Memoire: {
+        type: 'object',
+        required: ['id', 'encadrantId', 'etudiantId', 'sujet', 'statut', 'createdAt', 'updatedAt'],
+        properties: {
+          id: { type: 'string' },
+          encadrantId: { type: 'string' },
+          etudiantId: { type: 'string' },
+          moduleId: { type: 'string' },
+          sujet: { type: 'string', maxLength: 2000 },
+          statut: { type: 'string', enum: ['sujet_propense', 'sujet_valide', 'redaction', 'presoutenance', 'depot'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      Publication: {
+        type: 'object',
+        required: ['id', 'userId', 'source', 'titre', 'auteurs', 'statut', 'createdAt', 'updatedAt'],
+        properties: {
+          id: { type: 'string' },
+          userId: { type: 'string' },
+          source: { type: 'string', enum: ['ORCID', 'manuel'] },
+          orcid: { type: 'string' },
+          doi: { type: 'string' },
+          titre: { type: 'string' },
+          auteurs: { type: 'array', items: { type: 'string' } },
+          statut: { type: 'string', enum: ['importee', 'doublon'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      Cv: {
+        type: 'object',
+        required: ['id', 'userId', 'grade', 'formation', 'enseignement', 'recherche', 'encadrements', 'createdAt', 'updatedAt'],
+        properties: {
+          id: { type: 'string' },
+          userId: { type: 'string' },
+          grade: { type: 'string', maxLength: 255 },
+          formation: { type: 'string', maxLength: 1000 },
+          enseignement: { type: 'string', maxLength: 4000 },
+          recherche: { type: 'string', maxLength: 4000 },
+          encadrements: { type: 'string', maxLength: 4000 },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      CvUpsert: {
+        type: 'object',
+        required: ['grade', 'formation', 'enseignement', 'recherche', 'encadrements'],
+        properties: {
+          userId: { type: 'string', description: 'Vide ou identifiant du enseignant (A2 : auto).' },
+          grade: { type: 'string', maxLength: 255 },
+          formation: { type: 'string', maxLength: 1000 },
+          enseignement: { type: 'string', maxLength: 4000 },
+          recherche: { type: 'string', maxLength: 4000 },
+          encadrements: { type: 'string', maxLength: 4000 },
+        },
+      },
+      AffectationEntry: {
+        type: 'object',
+        required: ['moduleId', 'moduleIntitule', 'niveau', 'typeCours', 'heures', 'enseignants'],
+        properties: {
+          moduleId: { type: 'string' },
+          moduleIntitule: { type: 'string' },
+          niveau: { type: 'string' },
+          typeCours: { type: 'string', enum: ['CM', 'TD', 'TP'] },
+          heures: { type: 'integer', minimum: 0 },
+          enseignants: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['enseignantId', 'enseignantNom', 'statut'],
+              properties: {
+                enseignantId: { type: 'string' },
+                enseignantNom: { type: 'string' },
+                statut: { type: 'string' },
+                voeuId: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      ModuleAffectation: {
+        type: 'object',
+        required: ['moduleId', 'moduleIntitule', 'niveau', 'volumes', 'recap', 'heuresComplementaires'],
+        properties: {
+          moduleId: { type: 'string' },
+          moduleIntitule: { type: 'string' },
+          niveau: { type: 'string' },
+          volumes: {
+            type: 'object',
+            required: ['cm', 'td', 'tp'],
+            properties: { cm: { type: 'integer' }, td: { type: 'integer' }, tp: { type: 'integer' } },
+          },
+          recap: { type: 'array', items: { $ref: '#/components/schemas/AffectationEntry' } },
+          heuresComplementaires: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['enseignantId', 'enseignantNom', 'heuresComplementaires'],
+              properties: {
+                enseignantId: { type: 'string' },
+                enseignantNom: { type: 'string' },
+                heuresComplementaires: { type: 'number', minimum: 0 },
+              },
+            },
+          },
         },
       },
       ExclusionDecision: {
@@ -841,6 +993,137 @@ export const openapi = {
           '200': jsonResponse('Résultat de transmission'),
           '403': errorResponse,
         },
+      },
+    },
+
+    // ----- Vœux (B-01) -----
+    '/voeux/campagnes': {
+      get: {
+        tags: ['Vœux'],
+        summary: 'Lister les campagnes de vœux (N1 : département ; A2 : modules rattachés)',
+        responses: { '200': jsonResponse('Campagnes de vœux'), '403': errorResponse },
+      },
+      post: {
+        tags: ['Vœux'],
+        summary: 'Ouvrir une campagne de vœux pour un module (N1, B-01)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/VoeuCampaign' } } },
+        },
+        responses: { '201': jsonResponse('Campagne créée'), '403': errorResponse, '422': errorResponse },
+      },
+    },
+    '/voeux/campagnes/{id}': {
+      post: {
+        tags: ['Vœux'],
+        summary: 'Fermer une campagne de vœux (N1, B-01)',
+        parameters: [pathId('id', 'Identifiant de la campagne')],
+        responses: { '200': jsonResponse('Campagne fermée'), '403': errorResponse, '404': errorResponse },
+      },
+    },
+    '/voeux/campagnes/{id}/stats': {
+      get: {
+        tags: ['Vœux'],
+        summary: 'Statistiques de soumission d’une campagne de vœux (N1, B-01)',
+        parameters: [pathId('id', 'Identifiant de la campagne')],
+        responses: { '200': jsonResponse('Statistiques campagne', { $ref: '#/components/schemas/VoeuStats' }), '403': errorResponse, '404': errorResponse },
+      },
+    },
+    '/voeux/campagnes/{id}/voeux': {
+      get: {
+        tags: ['Vœux'],
+        summary: 'Lister les vœux soumis à une campagne (N1, B-01)',
+        parameters: [pathId('id', 'Identifiant de la campagne')],
+        responses: { '200': jsonResponse('Vœux de la campagne'), '403': errorResponse, '404': errorResponse },
+      },
+    },
+    '/voeux': {
+      post: {
+        tags: ['Vœux'],
+        summary: 'Soumettre un vœu de charge de cours (A2, B-01)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/VoeuSubmission' } } },
+        },
+        responses: { '201': jsonResponse('Vœu soumis'), '403': errorResponse, '409': { ...errorResponse, description: 'Vœu déjà soumis ou campagne fermée' }, '422': errorResponse },
+      },
+    },
+
+    // ----- Mémoires (B-03) -----
+    '/memoires': {
+      get: {
+        tags: ['Mémoires'],
+        summary: 'Lister les mémoires encadrés (A2 : les siens ; N1/N2/N3 : périmètre)',
+        responses: { '200': jsonResponse('Mémoires'), '403': errorResponse, '404': errorResponse },
+      },
+      post: {
+        tags: ['Mémoires'],
+        summary: 'Créer un suivi de mémoire encadré (B-03)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/Memoire' } } },
+        },
+        responses: { '201': jsonResponse('Mémoire créé'), '403': errorResponse, '404': errorResponse, '422': errorResponse },
+      },
+    },
+    '/memoires/{id}': {
+      patch: {
+        tags: ['Mémoires'],
+        summary: 'Faire avancer un jalon du suivi de mémoire (B-03)',
+        parameters: [pathId('id', 'Identifiant du mémoire')],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['statut'], properties: { statut: { type: 'string', enum: ['sujet_propense', 'sujet_valide', 'redaction', 'presoutenance', 'depot'] } } } } },
+        },
+        responses: { '200': jsonResponse('Mémoire mis à jour'), '403': errorResponse, '404': errorResponse, '422': errorResponse },
+      },
+    },
+
+    // ----- Affectations (B-02) -----
+    '/affectations/modules/{id}': {
+      get: {
+        tags: ['Affectations'],
+        summary: 'Calcul des affectations de charges selon les vœux et besoins (B-02)',
+        parameters: [pathId('id', 'Identifiant du module')],
+        responses: { '200': jsonResponse('Affectation calculée', { $ref: '#/components/schemas/ModuleAffectation' }), '403': errorResponse, '404': errorResponse },
+      },
+    },
+
+    // ----- CV (B-04) -----
+    '/cvs': {
+      get: {
+        tags: ['CV'],
+        summary: 'Lister les CV académiques (A2 : propre ; N1/N2/N3 : enseignants du périmètre)',
+        responses: { '200': jsonResponse('CV des enseignants'), '403': errorResponse, '404': errorResponse },
+      },
+      post: {
+        tags: ['CV'],
+        summary: 'Créer / mettre à jour un CV académique (B-04)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/CvUpsert' } } },
+        },
+        responses: { '201': jsonResponse('CV sauvegardé'), '403': errorResponse, '404': errorResponse, '422': errorResponse },
+      },
+    },
+
+    // ----- Publications (B-05) -----
+    '/publications': {
+      get: {
+        tags: ['Publications'],
+        summary: 'Lister les publications (A2 : les siennes ; N1/N2/N3 : périmètre)',
+        responses: { '200': jsonResponse('Publications'), '403': errorResponse, '404': errorResponse },
+      },
+    },
+    '/publications/orcid': {
+      post: {
+        tags: ['Publications'],
+        summary: 'Importer les publications via ORCID (B-05)',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['orcid'], properties: { orcid: { type: 'string', pattern: '^\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]$' } } } } },
+        },
+        responses: { '200': jsonResponse('Résultat de l’import'), '400': errorResponse, '422': errorResponse, '502': errorResponse },
       },
     },
 

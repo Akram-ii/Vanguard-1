@@ -304,3 +304,125 @@ export interface SystemResilienceStatus {
   r13Degraded: boolean;
   progresDegraded: boolean;
 }
+
+export type VoeuCampaignStatut = 'ouverte' | 'closee';
+
+export interface VoeuCampaign {
+  id: string;
+  moduleId: string;
+  moduleIntitule?: string;
+  ouvertPar: string;
+  statut: VoeuCampaignStatut;
+  createdAt: string;
+  closedAt?: string | null;
+}
+
+export interface VoeuCreneau {
+  debut: string;
+  fin: string;
+}
+
+export interface Voeu {
+  id: string;
+  campagneId: string;
+  enseignantId: string;
+  moduleId: string;
+  moduleIntitule?: string;
+  niveau: string;
+  typeCours: SessionType;
+  creneaux: VoeuCreneau[];
+  contraintes: string;
+  statut: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VoeuStats {
+  campagneId: string;
+  moduleId: string;
+  moduleIntitule?: string;
+  statut: VoeuCampaignStatut;
+  expectedTeachers: number;
+  submitted: number;
+  taux: number;
+}
+
+export interface Cv {
+  id: string;
+  userId: string;
+  grade: string;
+  formation: string;
+  enseignement: string;
+  recherche: string;
+  encadrements: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AffectationType = 'CM' | 'TD' | 'TP';
+
+export interface AffectationTeacherRef {
+  enseignantId: string;
+  enseignantNom: string;
+  statut: string;
+  voeuId?: string;
+}
+
+export interface AffectationEntry {
+  moduleId: string;
+  moduleIntitule: string;
+  niveau: string;
+  typeCours: AffectationType;
+  heures: number;
+  enseignants: AffectationTeacherRef[];
+}
+
+export interface HeuresComplementaires {
+  enseignantId: string;
+  enseignantNom: string;
+  heuresComplementaires: number;
+}
+
+export interface ModuleAffectation {
+  moduleId: string;
+  moduleIntitule: string;
+  niveau: string;
+  volumes: { cm: number; td: number; tp: number };
+  recap: AffectationEntry[];
+  heuresComplementaires: HeuresComplementaires[];
+}
+
+export type MemoireStatut =
+  | 'sujet_propense'
+  | 'sujet_valide'
+  | 'redaction'
+  | 'presoutenance'
+  | 'depot';
+
+export interface Memoire {
+  id: string;
+  encadrantId: string;
+  etudiantId: string;
+  moduleId?: string;
+  sujet: string;
+  statut: MemoireStatut;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PublicationSource = 'ORCID' | 'manuel';
+
+export type PublicationStatut = 'importee' | 'doublon';
+
+export interface Publication {
+  id: string;
+  userId: string;
+  source: PublicationSource;
+  orcid?: string;
+  doi?: string;
+  titre: string;
+  auteurs: string[];
+  statut: PublicationStatut;
+  createdAt: string;
+  updatedAt: string;
+}

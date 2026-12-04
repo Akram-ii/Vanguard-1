@@ -68,3 +68,62 @@ export function canReadResource(
   }
   return false;
 }
+
+// ===== Bonus B-01 : Campagne de vœux & analytics =====
+
+export function canManageVoeuCampaign(user: AuthUser, department?: string): boolean {
+  // Chef de département : CRUD complet (Dept)
+  // Doyen : lecture seule (Fac)
+  // Rectorat : lecture (Univ)
+  if (user.role === 'N1') return !!department && user.departement === department;
+  if (user.role === 'N2') return true;
+  if (user.role === 'N3') return true;
+  return false;
+}
+
+export function canReadVoeuCampaign(user: AuthUser, department?: string, faculte?: string): boolean {
+  // N1 (département) · N2 (faculté) · N3 (université)
+  if (user.role === 'N3') return true;
+  if (user.role === 'N2') return true;
+  if (user.role === 'N1') return !!department && user.departement === department;
+  return false;
+}
+
+export function canComputeAffectation(user: AuthUser, department?: string, faculte?: string): boolean {
+  // Affectation des charges : N1 (Dept) · N2 (Fac, validation) · N3 (Univ)
+  if (user.role === 'N1') return !!department && user.departement === department;
+  if (user.role === 'N2') return !!faculte && user.faculte === faculte;
+  if (user.role === 'N3') return true;
+  return false;
+}
+
+// ===== Bonus B-02 : Affectation des charges & heures complémentaires =====
+
+export function canReadAffectation(user: AuthUser, department?: string, faculte?: string): boolean {
+  if (user.role === 'N1') return !!department && user.departement === department;
+  if (user.role === 'N2') return !!faculte && user.faculte === faculte;
+  if (user.role === 'N3') return true;
+  if (user.role === 'A2') return true; // enseignant : charge propre (R Own)
+  return false;
+}
+
+// ===== Bonus B-04 : CV académique =====
+
+export function canReadCv(user: AuthUser, department?: string, faculte?: string): boolean {
+  if (user.role === 'N3') return true;
+  if (user.role === 'N2') return !!faculte && user.faculte === faculte;
+  if (user.role === 'N1') return !!department && user.departement === department;
+  if (user.role === 'A2') return true; // CV propre (C/R/U/D Own)
+  return false;
+}
+
+// ===== Bonus B-05 : Publications ORCID =====
+
+export function canReadPublications(user: AuthUser, department?: string, faculte?: string): boolean {
+  if (user.role === 'N3') return true;
+  if (user.role === 'N2') return !!faculte && user.faculte === faculte;
+  if (user.role === 'N1') return !!department && user.departement === department;
+  if (user.role === 'A2') return true; // publications propres (C/R/U/D Own)
+  if (user.role === 'A1') return true; // liste publique (R Public)
+  return false;
+}

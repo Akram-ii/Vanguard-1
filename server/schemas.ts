@@ -82,3 +82,48 @@ export const resilienceUpdateSchema = z.object({
   r13Degraded: z.boolean().optional(),
   progresDegraded: z.boolean().optional(),
 });
+
+export const voeuCampaignSchema = z.object({
+  moduleId: z.string().min(1),
+});
+
+export const voeuSubmissionSchema = z.object({
+  campagneId: z.string().min(1),
+  enseignantId: z.string().min(1),
+  moduleId: z.string().min(1),
+  niveau: z.string().min(1, 'Niveau obligatoire.'),
+  typeCours: z.enum(['CM', 'TD', 'TP']),
+  creneaux: z
+    .array(
+      z.object({
+        debut: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de début invalide.'),
+        fin: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de fin invalide.'),
+      }),
+    )
+    .max(7)
+    .default([]),
+  contraintes: z.string().max(1000).default(''),
+});
+
+export const cvUpsertSchema = z.object({
+  grade: z.string().max(255).default(''),
+  formation: z.string().max(1000).default(''),
+  enseignement: z.string().max(4000).default(''),
+  recherche: z.string().max(4000).default(''),
+  encadrements: z.string().max(4000).default(''),
+});
+
+export const memoireCreateSchema = z.object({
+  encadrantId: z.string().min(1),
+  etudiantId: z.string().min(1),
+  moduleId: z.string().optional(),
+  sujet: z.string().max(2000).default(''),
+});
+
+export const memoireTransitionSchema = z.object({
+  statut: z.enum(['sujet_propense', 'sujet_valide', 'redaction', 'presoutenance', 'depot']),
+});
+
+export const orcidImportSchema = z.object({
+  orcid: z.string().regex(/^(\d{4}-){3}\d{3}[\dX]$/, 'Identifiant ORCID invalide (format 0000-0000-0000-0000).'),
+});

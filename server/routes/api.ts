@@ -28,6 +28,9 @@ import {
   exclusionProposalSchema,
   justificationDecisionSchema,
   moduleThresholdSchema,
+  memoireCreateSchema,
+  memoireTransitionSchema,
+  orcidImportSchema,
   qrScanSchema,
   qrValidationSchema,
   rattrapageDecisionSchema,
@@ -35,6 +38,9 @@ import {
   resilienceUpdateSchema,
   resourceMetadataSchema,
   sessionInputSchema,
+  voeuCampaignSchema,
+  voeuSubmissionSchema,
+  cvUpsertSchema,
 } from '../schemas.js';
 import {
   closeAttendance,
@@ -81,6 +87,18 @@ import {
   publishTimetable,
   updateDraftSession,
 } from '../services/sessions.js';
+import {
+  closeVoeuCampaign,
+  createVoeuCampaign,
+  getVoeuStats,
+  listVoeuCampaigns,
+  listVoeus,
+  submitVoeu,
+} from '../services/voeux.js';
+import { listCvs, upsertCv } from '../services/cvs.js';
+import { computeModuleAffectation } from '../services/affectations.js';
+import { advanceMemoire, createMemoire, listMemoires } from '../services/memoires.js';
+import { deletePublication, importOrcidPublications, listPublications } from '../services/publications.js';
 
 const router = Router();
 const upload = multer({
@@ -740,6 +758,149 @@ router.get(
       limit: req.query.limit ? Number(req.query.limit) : undefined,
     });
     res.json(logs);
+  }),
+);
+
+router.get(
+  '/voeux/campagnes',
+  asyncHandler(async (req, res) => {
+    const user = req.user as AuthUser;
+    const campaigns = await listVoeuCampaigns(user);
+    res.json(campaigns);
+  }),
+);
+
+router.post(
+  '/voeux/campagnes',
+  asyncHandler(async (req, res) => {
+    const input = parse(voeuCampaignSchema, req.body);
+    const campaign = await createVoeuCampaign(input.moduleId, req.user as AuthUser);
+    res.status(201).json(campaign);
+  }),
+);
+
+router.post(
+  '/voeux/campagnes/:id/close',
+  asyncHandler(async (req, res) => {
+    const campaign = await closeVoeuCampaign(String(req.params.id), req.user as AuthUser);
+    res.json(campaign);
+  }),
+);
+
+router.get(
+  '/voeux/campagnes/:id/stats',
+  asyncHandler(async (req, res) => {
+    const stats = await getVoeuStats(String(req.params.id), req.user as AuthUser);
+    res.json(stats);
+  }),
+);
+
+router.get(
+  '/voeux/campagnes/:id/voeux',
+  asyncHandler(async (req, res) => {
+    const items = await listVoeus(String(req.params.id), req.user as AuthUser);
+    res.json(items);
+  }),
+);
+
+router.post(
+  '/voeux',
+  asyncHandler(async (req, res) => {
+    const input = parse(voeuSubmissionSchema, req.body);
+    const voeu = await submitVoeu({ ...input, actor: req.user as AuthUser });
+    res.status(201).json(voeu);
+  }),
+);
+
+router.get(
+  '/cvs',
+  asyncHandler(async (req, res) => {
+    const cvs = await listCvs(req.user as AuthUser);
+    res.json(cvs);
+  }),
+);
+
+router.post(
+  '/cvs',
+  asyncHandler(async (req, res) => {
+    const input = parse(cvUpsertSchema, req.body);
+    const actor = req.user as AuthUser;
+    const targetUserId = req.body?.userId ? String(req.body.userId) : actor.uid;
+    const cv = await upsertCv({
+      userId: targetUserId,
+      actor,
+      grade: input.grade ?? '',
+      formation: input.formation ?? '',
+      enseignement: input.enseignement ?? '',
+      recherche: input.recherche ?? '',
+      encadrements: input.encadrements ?? '',
+    });
+    res.status(201).json(cv);
+  }),
+);
+
+router.get(
+  '/affectations/modules/:id',
+  asyncHandler(async (req, res) => {
+    const affectation = await computeModuleAffectation(String(req.params.id), req.user as AuthUser);
+    res.json(affectation);
+  }),
+);
+
+router.get(
+  '/memoires',
+  asyncHandler(async (req, res) => {
+    const memoires = await listMemoires(req.user as AuthUser);
+    res.json(memoires);
+  }),
+);
+
+router.post(
+  '/memoires',
+  asyncHandler(async (req, res) => {
+    const input = parse(memoireCreateSchema, req.body);
+    const memoire = await createMemoire({
+      encadrantId: input.encadrantId,
+      etudiantId: input.etudiantId,
+      moduleId: input.moduleId,
+      sujet: input.sujet ?? '',
+      actor: req.user as AuthUser,
+    });
+    res.status(201).json(memoire);
+  }),
+);
+
+router.patch(
+  '/memoires/:id',
+  asyncHandler(async (req, res) => {
+    const input = parse(memoireTransitionSchema, req.body);
+    const memoire = await advanceMemoire(String(req.params.id), input.statut, req.user as AuthUser);
+    res.json(memoire);
+  }),
+);
+
+router.get(
+  '/publications',
+  asyncHandler(async (req, res) => {
+    const publications = await listPublications(req.user as AuthUser);
+    res.json(publications);
+  }),
+);
+
+router.post(
+  '/publications/orcid',
+  asyncHandler(async (req, res) => {
+    const input = parse(orcidImportSchema, req.body);
+    const result = await importOrcidPublications(input.orcid, req.user as AuthUser);
+    res.json(result);
+  }),
+);
+
+router.delete(
+  '/publications/:id',
+  asyncHandler(async (req, res) => {
+    await deletePublication(String(req.params.id), req.user as AuthUser);
+    res.status(204).send();
   }),
 );
 
