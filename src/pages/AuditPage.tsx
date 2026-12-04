@@ -22,9 +22,12 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { BarChart, ChartHeader, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
+import { useI18n } from '../i18n';
 
 export function AuditPage() {
   const { role } = useAuth();
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [resilience, setResilience] = useState<SystemResilienceStatus>({
     r13Degraded: false,
@@ -93,7 +96,7 @@ export function AuditPage() {
     date.setDate(today.getDate() - (6 - index));
     const key = date.toISOString().slice(0, 10);
     return {
-      label: date.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''),
+      label: date.toLocaleDateString(locale, { weekday: 'short' }).replace('.', ''),
       value: logs.filter((log) => log.createdAt.slice(0, 10) === key).length,
       color: index === 6 ? chartPalette.red : chartPalette.azure,
     };
@@ -102,9 +105,8 @@ export function AuditPage() {
   return (
     <>
       <PageHeader
-        title="Traçabilité & Résilience"
+        title="Traçabilité & résilience"
         subtitle="Journal horodaté des actions de validation et simulation du mode dégradé des API externes."
-        eyebrow="Gouvernance · N1 → N3"
         actions={
           <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => void load(false)}>
             Actualiser
@@ -117,11 +119,10 @@ export function AuditPage() {
       <Card sx={{ mb: 3 }}>
         <CardContent>
           <Typography variant="h3" gutterBottom>
-            Résilience des intégrations externes (R13 &amp; PROGRES)
+            {tr('Résilience des intégrations externes (R13 & PROGRES)')}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Activez une panne simulée pour vérifier que R2 Pédagogie reste utilisable en mode
-            dégradé avec un message clair et sans perte ni doublon.
+            {tr('Activez une panne simulée pour vérifier que R2 Pédagogie reste utilisable en mode dégradé avec un message clair et sans perte ni doublon.')}
           </Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3}>
             <FormControlLabel
@@ -132,7 +133,7 @@ export function AuditPage() {
                   disabled={!['N1', 'N2', 'N3'].includes(role || '')}
                 />
               }
-              label="Simuler panne API R13 Salles (mode dégradé)"
+              label={tr('Simuler panne API R13 Salles (mode dégradé)')}
             />
             <FormControlLabel
               control={
@@ -142,15 +143,15 @@ export function AuditPage() {
                   disabled={!['N1', 'N2', 'N3'].includes(role || '')}
                 />
               }
-              label="Simuler panne API PROGRES (mode dégradé)"
+              label={tr('Simuler panne API PROGRES (mode dégradé)')}
             />
           </Stack>
           {(resilience.r13Degraded || resilience.progresDegraded) && (
             <Alert severity="warning" sx={{ mt: 2 }}>
-              Mode dégradé actif :{' '}
+              {tr('Mode dégradé actif')}:{' '}
               {[
-                resilience.r13Degraded ? 'R13 (vérification locale)' : '',
-                resilience.progresDegraded ? 'PROGRES (file idempotente)' : '',
+                resilience.r13Degraded ? tr('R13 (vérification locale)') : '',
+                resilience.progresDegraded ? tr('PROGRES (file idempotente)') : '',
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -170,9 +171,8 @@ export function AuditPage() {
         <Card>
           <CardContent>
             <ChartHeader
-              eyebrow="Activité"
-              title="Audit des 7 derniers jours"
-              subtitle="Volume d’actions horodatées, jour par jour."
+              title={tr('Audit des 7 derniers jours')}
+              subtitle={tr('Actions horodatées, jour par jour.')}
             />
             <BarChart data={activityByDay} height={190} />
           </CardContent>
@@ -180,15 +180,14 @@ export function AuditPage() {
         <Card>
           <CardContent>
             <ChartHeader
-              eyebrow="Répartition"
-              title="Actions les plus fréquentes"
-              subtitle="Top 6 des actions enregistrées."
+              title={tr('Actions les plus fréquentes')}
+              subtitle={tr('Six actions les plus enregistrées.')}
             />
             {actionStats.length > 0 ? (
               <HorizontalBarChart data={actionStats} />
             ) : (
               <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-                Aucune action enregistrée.
+                {tr('Aucune action enregistrée.')}
               </Typography>
             )}
           </CardContent>
@@ -205,7 +204,7 @@ export function AuditPage() {
               <CircularProgress />
             </Box>
           ) : logs.length === 0 ? (
-            <Alert severity="info">Aucune entrée d’audit dans votre périmètre.</Alert>
+            <Alert severity="info">{tr('Aucune entrée d’audit dans votre périmètre.')}</Alert>
           ) : (
             <>
               <Box sx={{ display: { xs: 'grid', md: 'none' }, gap: 1.25 }}>
@@ -240,11 +239,11 @@ export function AuditPage() {
                           color="text.secondary"
                           sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
                         >
-                          {when.toLocaleDateString('fr-FR')} ·{' '}
-                          {when.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                          {when.toLocaleDateString(locale)} ·{' '}
+                          {when.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                         </Typography>
                       </Stack>
-                      <Typography sx={{ mt: 0.75, fontWeight: 650, fontSize: '0.85rem' }}>
+                      <Typography sx={{ mt: 0.75, fontWeight: 600, fontSize: '0.85rem' }}>
                         {log.acteurNom}
                       </Typography>
                       <Typography
@@ -278,18 +277,18 @@ export function AuditPage() {
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>Horodatage</TableCell>
-                      <TableCell>Action</TableCell>
-                      <TableCell>Acteur</TableCell>
-                      <TableCell>Entité</TableCell>
-                      <TableCell>Détails</TableCell>
+                      <TableCell>{tr('Horodatage')}</TableCell>
+                      <TableCell>{tr('Action')}</TableCell>
+                      <TableCell>{tr('Acteur')}</TableCell>
+                      <TableCell>{tr('Entité')}</TableCell>
+                      <TableCell>{tr('Détails')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {logs.map((log) => (
                       <TableRow key={log.id}>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          {new Date(log.createdAt).toLocaleString('fr-FR')}
+                          {new Date(log.createdAt).toLocaleString(locale)}
                         </TableCell>
                         <TableCell>
                           <Chip label={log.action} size="small" variant="outlined" color="primary" />

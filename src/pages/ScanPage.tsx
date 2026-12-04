@@ -21,6 +21,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { BrandLogo } from '../components/Brand';
 import { mapPresenceRow, supabase } from '../supabase';
 import { formatLongDate } from '../utils/date';
+import { useI18n } from '../i18n';
 
 type ScanState = 'saisie' | 'envoi' | 'en_attente' | 'validee' | 'refusee' | 'erreur';
 
@@ -34,6 +35,7 @@ export function ScanPage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') || '';
   const { role, user, profile } = useAuth();
+  const { tr } = useI18n();
   const [state, setState] = useState<ScanState>('saisie');
   const [result, setResult] = useState<ScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +109,7 @@ export function ScanPage() {
     return (
       <Container maxWidth="sm" sx={{ py: 6 }}>
         <Alert severity="warning">
-          La page de scan est réservée aux étudiants. Votre profil connecté est {role}.
+          {tr('La page de scan est réservée aux étudiants. Votre profil connecté est')} {role}.
         </Alert>
       </Container>
     );
@@ -131,12 +133,11 @@ export function ScanPage() {
               <Stack spacing={2}>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <QrCodeScannerIcon color="primary" />
-                  <Typography variant="h3">Demande de présence</Typography>
+                  <Typography variant="h3">{tr('Demande de présence')}</Typography>
                 </Stack>
                 <Typography color="text.secondary">
-                  {profile?.nom ? `Bonjour ${profile.nom}. ` : ''}
-                  Votre identité est lue depuis votre compte Supabase. Aucun nom n’est saisi
-                  dans cette page.
+                  {profile?.nom ? `${tr('Bonjour')} ${profile.nom}. ` : ''}
+                  {tr('Votre identité est lue depuis votre compte Supabase. Aucun nom n’est saisi dans cette page.')}
                 </Typography>
                 {session && (
                   <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default' }}>
@@ -148,15 +149,14 @@ export function ScanPage() {
                     <Typography variant="body2" color="text.secondary">
                       {session.enseignantNom} · {session.salleLibelle}
                     </Typography>
-                    <Chip label="Validation par l’enseignant" size="small" sx={{ mt: 1 }} />
+                    <Chip label={tr('Validation par l’enseignant')} size="small" sx={{ mt: 1 }} />
                   </Box>
                 )}
 
                 {state === 'saisie' && (
                   <>
                     <Alert severity="info">
-                      Le QR est valable quelques instants et seulement autour du créneau de la
-                      séance. Vous devez être connecté avec votre propre compte.
+                      {tr('Le QR est valable quelques instants et seulement autour du créneau de la séance. Vous devez être connecté avec votre propre compte et appartenir au groupe exact de la séance.')}
                     </Alert>
                     <Button
                       variant="contained"
@@ -164,7 +164,7 @@ export function ScanPage() {
                       onClick={() => void submit()}
                       startIcon={<QrCodeScannerIcon />}
                     >
-                      Envoyer ma présence
+                      {tr('Envoyer ma présence')}
                     </Button>
                   </>
                 )}
@@ -172,28 +172,25 @@ export function ScanPage() {
                 {state === 'envoi' && (
                   <Stack direction="row" spacing={2} alignItems="center">
                     <CircularProgress size={24} />
-                    <Typography>Envoi de la demande…</Typography>
+                    <Typography>{tr('Envoi de la demande…')}</Typography>
                   </Stack>
                 )}
 
                 {pending && (
                   <Alert severity="warning" icon={<HourglassTopIcon />}>
-                    Demande envoyée. Elle attend la validation de l’enseignant. Vous pouvez
-                    fermer cette page : la validation apparaîtra aussi dans vos notifications.
+                    {tr('Demande envoyée. Elle attend la validation de l’enseignant. Vous pouvez fermer cette page : la validation apparaîtra aussi dans vos notifications.')}
                   </Alert>
                 )}
 
                 {validated && (
                   <Alert severity="success" icon={<CheckCircleIcon />}>
-                    Présence validée par l’enseignant. Elle est maintenant enregistrée dans
-                    votre suivi d’assiduité.
+                    {tr('Présence validée par l’enseignant. Elle est maintenant enregistrée dans votre suivi d’assiduité.')}
                   </Alert>
                 )}
 
                 {refused && (
                   <Alert severity="error" icon={<ErrorOutlineIcon />}>
-                    L’enseignant n’a pas validé cette présence. Contactez votre département
-                    si vous pensez qu’il s’agit d’une erreur.
+                    {tr('L’enseignant n’a pas validé cette présence. Contactez votre département si vous pensez qu’il s’agit d’une erreur.')}
                   </Alert>
                 )}
 
@@ -201,16 +198,14 @@ export function ScanPage() {
                   <>
                     <Alert severity="error">{error || 'Scan impossible.'}</Alert>
                     <Button variant="outlined" onClick={() => setState('saisie')}>
-                      Réessayer
+                      {tr('Réessayer')}
                     </Button>
                   </>
                 )}
 
                 <Divider />
                 <Typography variant="caption" color="text.secondary">
-                  Un QR partagé ne crée pas de présence pour un autre étudiant : le serveur
-                  utilise uniquement le jeton Supabase du compte connecté et l’enseignant doit
-                  valider chaque demande.
+                  {tr('Un QR partagé ne crée pas de présence pour un autre étudiant : le serveur utilise uniquement le jeton Supabase du compte connecté et l’enseignant doit valider chaque demande.')}
                 </Typography>
               </Stack>
             </CardContent>
@@ -218,10 +213,10 @@ export function ScanPage() {
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <Button component={RouterLink} to="/mes-absences" variant="text">
-              Mes absences
+              {tr('Mes absences')}
             </Button>
             <Button component={RouterLink} to="/" variant="text">
-              Tableau de bord
+              {tr('Tableau de bord')}
             </Button>
           </Stack>
         </Stack>

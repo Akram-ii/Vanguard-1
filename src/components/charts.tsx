@@ -5,21 +5,15 @@ import CardContent from '@mui/material/CardContent';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import TrendingDownIcon from '@mui/icons-material/TrendingDown';
-import TrendingUpIcon from '@mui/icons-material/TrendingUp';
-import { brand } from '../theme';
+import { brand, fonts } from '../theme';
 
 export const chartPalette = {
   navy: brand.navy,
   navyMid: brand.navyMid,
   azure: brand.azure,
-  azureLight: '#3BA7DB',
   green: brand.green,
-  greenLight: '#2DBE74',
   red: brand.red,
-  redLight: '#F0523F',
   amber: brand.amber,
-  amberLight: '#E0912A',
   muted: brand.muted,
 };
 
@@ -30,12 +24,10 @@ export const chartPalette = {
 export function ChartHeader({
   title,
   subtitle,
-  eyebrow,
   action,
 }: {
   title: string;
   subtitle?: string;
-  eyebrow?: string;
   action?: ReactNode;
 }) {
   return (
@@ -47,11 +39,6 @@ export function ChartHeader({
       sx={{ mb: 2 }}
     >
       <Box sx={{ minWidth: 0 }}>
-        {eyebrow && (
-          <Typography variant="overline" sx={{ color: 'secondary.main', display: 'block' }}>
-            {eyebrow}
-          </Typography>
-        )}
         <Typography variant="h3">{title}</Typography>
         {subtitle && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
@@ -65,59 +52,6 @@ export function ChartHeader({
 }
 
 /* ------------------------------------------------------------------ */
-/* Sparkline                                                           */
-/* ------------------------------------------------------------------ */
-
-export function Sparkline({
-  data,
-  color = chartPalette.azure,
-  height = 44,
-  ariaLabel = 'Tendance',
-}: {
-  data: number[];
-  color?: string;
-  height?: number;
-  ariaLabel?: string;
-}) {
-  const safe = data.length > 1 ? data : [0, data[0] ?? 0];
-  const max = Math.max(...safe);
-  const min = Math.min(...safe);
-  const span = max - min || 1;
-  const points = safe.map((value, index) => {
-    const x = (index / (safe.length - 1)) * 100;
-    const y = 30 - ((value - min) / span) * 26;
-    return [x, y] as const;
-  });
-  const line = points.map(([x, y]) => `${x},${y}`).join(' ');
-  const area = `0,32 ${line} 100,32`;
-  const gradientId = `spark-${color.replace('#', '')}-${Math.round(height)}`;
-
-  return (
-    <Box sx={{ width: '100%', height, mt: 1 }} role="img" aria-label={ariaLabel}>
-      <svg viewBox="0 0 100 34" preserveAspectRatio="none" width="100%" height="100%">
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.24" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <polygon points={area} fill={`url(#${gradientId})`} />
-        <polyline
-          points={line}
-          fill="none"
-          stroke={color}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-        <circle cx={points[points.length - 1][0]} cy={points[points.length - 1][1]} r="2.4" fill={color} />
-      </svg>
-    </Box>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Stat card                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -125,10 +59,6 @@ export function StatCard({
   label,
   value,
   helper,
-  icon,
-  accent = brand.navy,
-  spark,
-  trend,
 }: {
   label: string;
   value: ReactNode;
@@ -138,89 +68,45 @@ export function StatCard({
   spark?: number[];
   trend?: { value: number; label?: string };
 }) {
-  const valueText = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
-  const longValue = valueText.length > 13;
-
   return (
-    <Card
-      className="hover-lift"
-      sx={{
-        position: 'relative',
-        overflow: 'hidden',
-        borderColor: alpha(accent, 0.16),
-        '&::before': {
-          content: '""',
-          position: 'absolute',
-          inset: '0 0 auto 0',
-          height: 4,
-          background: `linear-gradient(90deg, ${accent} 0%, ${alpha(accent, 0.15)} 100%)`,
-        },
-      }}
-    >
-      <CardContent sx={{ pt: 2.25 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1.5}>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography
-              variant="overline"
-              color="text.secondary"
-              sx={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-            >
-              {label}
-            </Typography>
-            <Typography
-              sx={{
-                fontFamily: '"Sora", "Inter", sans-serif',
-                fontSize: longValue ? { xs: '1.25rem', sm: '1.4rem' } : '1.95rem',
-                lineHeight: longValue ? 1.3 : 1.15,
-                fontWeight: 800,
-                letterSpacing: longValue ? '-0.02em' : '-0.04em',
-                overflowWrap: 'anywhere',
-                wordBreak: 'break-word',
-                mt: 0.25,
-              }}
-            >
-              {value}
-            </Typography>
-            {helper && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {helper}
-              </Typography>
-            )}
-            {trend && (
-              <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.75 }}>
-                {trend.value >= 0 ? (
-                  <TrendingUpIcon sx={{ fontSize: 16, color: 'success.main' }} />
-                ) : (
-                  <TrendingDownIcon sx={{ fontSize: 16, color: 'error.main' }} />
-                )}
-                <Typography
-                  variant="caption"
-                  sx={{ fontWeight: 700, color: trend.value >= 0 ? 'success.dark' : 'error.main' }}
-                >
-                  {trend.value > 0 ? '+' : ''}
-                  {trend.value}% {trend.label}
-                </Typography>
-              </Stack>
-            )}
-          </Box>
-          {icon && (
-            <Box
-              sx={{
-                width: 44,
-                height: 44,
-                borderRadius: 2.5,
-                display: 'grid',
-                placeItems: 'center',
-                color: accent,
-                backgroundColor: alpha(accent, 0.1),
-                flexShrink: 0,
-              }}
-            >
-              {icon}
-            </Box>
-          )}
-        </Stack>
-        {spark && spark.length > 0 && <Sparkline data={spark} color={accent} height={38} />}
+    <Card>
+      <CardContent sx={{ py: 1.75 }}>
+        <Typography
+          variant="caption"
+          sx={{
+            display: 'block',
+            color: 'text.secondary',
+            fontWeight: 600,
+            textTransform: 'uppercase',
+            letterSpacing: '0.06em',
+            fontSize: '0.68rem',
+          }}
+        >
+          {label}
+        </Typography>
+        <Typography
+          sx={{
+            fontFamily: fonts.display,
+            fontSize:
+              typeof value === 'string' && value.length > 16
+                ? '1.12rem'
+                : typeof value === 'string' && value.length > 11
+                  ? '1.35rem'
+                  : '1.7rem',
+            lineHeight: 1.2,
+            fontWeight: 600,
+            fontVariantNumeric: 'tabular-nums',
+            overflowWrap: 'anywhere',
+            mt: 0.5,
+          }}
+        >
+          {value}
+        </Typography>
+        {helper && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, fontSize: '0.82rem' }}>
+            {helper}
+          </Typography>
+        )}
       </CardContent>
     </Card>
   );
@@ -274,7 +160,7 @@ export function BarChart({
         }}
       >
         {[0, 1, 2, 3].map((line) => (
-          <Box key={line} sx={{ borderTop: '1px dashed', borderColor: 'divider' }} />
+          <Box key={line} sx={{ borderTop: '1px solid', borderColor: 'divider' }} />
         ))}
       </Box>
       <Box
@@ -306,7 +192,7 @@ export function BarChart({
                 minWidth: 0,
               }}
             >
-              <Typography variant="caption" sx={{ fontWeight: 800, color: 'text.secondary', fontSize: 11 }}>
+              <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.secondary', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>
                 {item.value}
                 {unit}
               </Typography>
@@ -314,12 +200,11 @@ export function BarChart({
                 <Box
                   sx={{
                     width: '100%',
-                    maxWidth: 46,
+                    maxWidth: 42,
                     height: `${Math.max(ratio * 100, item.value > 0 ? 5 : 0)}%`,
                     minHeight: item.value > 0 ? 5 : 0,
-                    borderRadius: '7px 7px 3px 3px',
-                    background: `linear-gradient(180deg, ${color} 0%, ${alpha(color, 0.75)} 100%)`,
-                    boxShadow: `0 6px 14px ${alpha(color, 0.18)}`,
+                    borderRadius: '3px 3px 0 0',
+                    backgroundColor: color,
                     transition: 'height 400ms ease',
                   }}
                 />
@@ -328,7 +213,7 @@ export function BarChart({
                 variant="caption"
                 color="text.secondary"
                 noWrap
-                sx={{ fontSize: 11, maxWidth: '100%', fontWeight: 600 }}
+                sx={{ fontSize: 11, maxWidth: '100%', fontWeight: 500 }}
               >
                 {item.label}
               </Typography>
@@ -376,11 +261,11 @@ export function HorizontalBarChart({
         return (
           <Box key={item.label}>
             <Stack direction="row" spacing={1} alignItems="baseline" justifyContent="space-between">
-              <Typography variant="body2" fontWeight={650} sx={{ minWidth: 0 }} noWrap title={item.label}>
+              <Typography variant="body2" fontWeight={600} sx={{ minWidth: 0 }} noWrap title={item.label}>
                 {item.label}
               </Typography>
               {showValue && (
-                <Typography variant="caption" fontWeight={800} sx={{ color, whiteSpace: 'nowrap' }}>
+                <Typography variant="caption" fontWeight={600} sx={{ color, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                   {item.value}
                   {unit}
                 </Typography>
@@ -389,10 +274,10 @@ export function HorizontalBarChart({
             <Box
               sx={{
                 position: 'relative',
-                mt: 0.6,
-                height: 10,
-                borderRadius: 999,
-                backgroundColor: alpha(color, 0.1),
+                mt: 0.5,
+                height: 6,
+                borderRadius: 1,
+                backgroundColor: alpha(color, 0.12),
                 overflow: 'hidden',
               }}
               title={item.hint}
@@ -403,8 +288,8 @@ export function HorizontalBarChart({
                 sx={{
                   height: '100%',
                   width: `${pct}%`,
-                  borderRadius: 999,
-                  background: `linear-gradient(90deg, ${color} 0%, ${alpha(color, 0.72)} 100%)`,
+                  borderRadius: 1,
+                  backgroundColor: color,
                   transition: 'width 450ms ease',
                 }}
               />
@@ -415,10 +300,8 @@ export function HorizontalBarChart({
                     top: -2,
                     bottom: -2,
                     left: `calc(${Math.min(100, (item.marker / upper) * 100)}% - 1px)`,
-                    width: 2,
-                    borderRadius: 2,
+                    width: 1,
                     backgroundColor: brand.navy,
-                    boxShadow: '0 0 0 2px rgba(255,255,255,0.7)',
                   }}
                 />
               )}
@@ -499,7 +382,7 @@ export function DonutChart({
                   strokeWidth={thickness}
                   strokeDasharray={`${Math.max(length - 2, 0)} ${circumference - Math.max(length - 2, 0)}`}
                   strokeDashoffset={-offset}
-                  strokeLinecap="round"
+                  strokeLinecap="butt"
                 />
               );
               offset += length;
@@ -521,17 +404,17 @@ export function DonutChart({
         >
           <Typography
             sx={{
-              fontFamily: '"Sora", "Inter", sans-serif',
-              fontSize: size > 150 ? '1.6rem' : '1.3rem',
-              fontWeight: 800,
-              letterSpacing: '-0.04em',
+              fontFamily: fonts.display,
+              fontSize: size > 150 ? '1.5rem' : '1.25rem',
+              fontWeight: 600,
               lineHeight: 1,
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
             {centerValue ?? total}
           </Typography>
           {centerLabel && (
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, fontWeight: 600 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, fontWeight: 500 }}>
               {centerLabel}
             </Typography>
           )}
@@ -545,12 +428,12 @@ export function DonutChart({
           {segments.map((segment) => (
             <Stack key={segment.label} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
               <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                <Box sx={{ width: 9, height: 9, borderRadius: '50%', backgroundColor: segment.color, flexShrink: 0 }} />
+                <Box sx={{ width: 8, height: 8, borderRadius: '2px', backgroundColor: segment.color, flexShrink: 0 }} />
                 <Typography variant="body2" color="text.secondary" noWrap>
                   {segment.label}
                 </Typography>
               </Stack>
-              <Typography variant="body2" fontWeight={750} sx={{ pl: 1 }}>
+              <Typography variant="body2" fontWeight={600} sx={{ pl: 1, fontVariantNumeric: 'tabular-nums' }}>
                 {segment.value}
               </Typography>
             </Stack>
@@ -596,7 +479,7 @@ export function ProgressRing({
             fill="none"
             stroke={color}
             strokeWidth={thickness}
-            strokeLinecap="round"
+            strokeLinecap="butt"
             strokeDasharray={`${dash} ${circumference - dash}`}
             transform="rotate(-90 60 60)"
             style={{ transition: 'stroke-dasharray 500ms ease' }}
@@ -614,17 +497,17 @@ export function ProgressRing({
           <Box>
             <Typography
               sx={{
-                fontFamily: '"Sora", "Inter", sans-serif',
-                fontSize: '1.4rem',
-                fontWeight: 800,
-                letterSpacing: '-0.04em',
+                fontFamily: fonts.display,
+                fontSize: '1.3rem',
+                fontWeight: 600,
                 lineHeight: 1,
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
               {Math.round(clamped)}%
             </Typography>
             {caption && (
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
                 {caption}
               </Typography>
             )}
@@ -632,7 +515,7 @@ export function ProgressRing({
         </Box>
       </Box>
       {label && (
-        <Typography variant="body2" color="text.secondary" fontWeight={650} textAlign="center">
+        <Typography variant="body2" color="text.secondary" fontWeight={500} textAlign="center">
           {label}
         </Typography>
       )}

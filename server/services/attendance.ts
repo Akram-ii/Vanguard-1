@@ -15,15 +15,25 @@ import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 import { checkThresholdForStudent } from './rates.js';
 import {
+  getGroup,
   getModule,
   getSession,
-  getSessionAudienceGroup,
 } from './sessions.js';
 
 export interface RosterStudent {
   id: string;
   nom: string;
   presence: Presence | null;
+}
+
+/**
+ * Attendance is always scoped to the exact group carried by the session.
+ * A CM may be displayed section-wide in the timetable, but its call sheet and
+ * QR audience must remain the assigned group so students from sibling groups
+ * cannot submit or be counted in the roll call.
+ */
+async function getAttendanceGroup(session: Session): Promise<Group> {
+  return getGroup(session.groupeId);
 }
 
 export async function getRoster(
@@ -34,7 +44,7 @@ export async function getRoster(
   if (!canReadSession(actor, session)) {
     throw new HttpError(403, 'Accès à cette séance non autorisé.');
   }
-  const group = await getSessionAudienceGroup(session);
+  const group = await getAttendanceGroup(session);
   const { data: presenceRows, error } = await supabase
     .from('presences')
     .select('*')
@@ -73,7 +83,7 @@ export async function saveAttendance(
   if (session.appelClosAt) {
     throw new HttpError(409, 'L’appel est clôturé : les présences ne sont plus modifiables.');
   }
-  const group = await getSessionAudienceGroup(session);
+  const group = await getAttendanceGroup(session);
   const allowed = new Set(group.etudiants.map((student) => student.id));
   const seen = new Set<string>();
   for (const record of records) {
@@ -151,7 +161,7 @@ export async function closeAttendance(
   if (session.appelClosAt) {
     throw new HttpError(409, 'L’appel est déjà clôturé.');
   }
-  const group = await getSessionAudienceGroup(session);
+  const group = await getAttendanceGroup(session);
   const { data: presenceRows, error: fetchError } = await supabase
     .from('presences')
     .select('*')
@@ -165,9 +175,40 @@ export async function closeAttendance(
     }),
   );
 
+  const now = new Date().toISOString();
+  const audienceIds = new Set(group.etudiants.map((student) => student.id));
   const pendingScans = [...existing.values()].filter(
-    (presence) => presence.validation === 'en_attente',
+    (presence) =>
+      presence.validation === 'en_attente' && audienceIds.has(presence.etudiantId),
   );
+  const orphanPendingScans = [...existing.values()].filter(
+    (presence) =>
+      presence.validation === 'en_attente' && !audienceIds.has(presence.etudiantId),
+  );
+
+  if (orphanPendingScans.length > 0) {
+    // Legacy scans submitted before the exact-group rule, or by a student who
+    // has since left the group, must not block closure forever.
+    const { error: cleanupError } = await supabase
+      .from('presences')
+      .delete()
+      .in(
+        'id',
+        orphanPendingScans.map((presence) => presence.id),
+      );
+    if (cleanupError) throw new HttpError(500, cleanupError.message);
+    await writeAudit({
+      actor,
+      action: 'QR_SCAN_HORS_GROUPE_SUPPRIME',
+      entite: 'seance',
+      entiteId: sessionId,
+      metadata: {
+        count: orphanPendingScans.length,
+        etudiantIds: orphanPendingScans.map((presence) => presence.etudiantId),
+      },
+    });
+  }
+
   if (pendingScans.length > 0) {
     throw new HttpError(
       409,
@@ -176,7 +217,6 @@ export async function closeAttendance(
     );
   }
 
-  const now = new Date().toISOString();
   const missing: { id: string; nom: string }[] = [];
   const missingRows = [];
   for (const student of group.etudiants) {
@@ -273,7 +313,7 @@ export async function submitJustification(params: {
     getSession(presence.seanceId),
     getModule(presence.moduleId),
   ]);
-  const group = await getSessionAudienceGroup(session);
+  const group = await getAttendanceGroup(session);
   const student = group.etudiants.find((s) => s.id === actor.uid);
   const now = new Date().toISOString();
   const justification: Justification = {

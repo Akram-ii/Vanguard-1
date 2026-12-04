@@ -48,6 +48,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
+import { useI18n } from '../i18n';
 
 interface Catalog {
   modules: (Module & { id: string })[];
@@ -72,6 +73,8 @@ function formatSize(bytes: number): string {
 
 export function ResourcesPage() {
   const { role, claims } = useAuth();
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [moduleId, setModuleId] = useState('');
   const [openSpecialities, setOpenSpecialities] = useState<Record<string, boolean>>({});
@@ -116,7 +119,7 @@ export function ResourcesPage() {
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Catalogue indisponible.');
+      setError(err instanceof Error ? err.message : tr('Catalogue indisponible.'));
     }
   }, []);
 
@@ -139,7 +142,7 @@ export function ResourcesPage() {
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible de charger les ressources.');
+      setError(err instanceof Error ? err.message : tr('Impossible de charger les ressources.'));
       setResources([]);
     } finally {
       if (!silent) setLoading(false);
@@ -225,10 +228,10 @@ export function ResourcesPage() {
       setFile(null);
       setUploadTitle('');
       setAudienceGroupeId('');
-      setSnackbar('Ressource déposée. Elle est visible immédiatement pour vous et les étudiants autorisés.');
+      setSnackbar(tr('Ressource déposée. Elle est visible immédiatement pour vous et les étudiants autorisés.'));
       await loadResources(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Dépôt impossible.');
+      setError(err instanceof Error ? err.message : tr('Dépôt impossible.'));
     } finally {
       setSubmitting(false);
     }
@@ -247,10 +250,10 @@ export function ResourcesPage() {
       setVersionTarget(null);
       setVersionFile(null);
       setVersionComment('');
-      setSnackbar('Nouvelle version publiée.');
+      setSnackbar(tr('Nouvelle version publiée.'));
       await loadResources(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Versionnement impossible.');
+      setError(err instanceof Error ? err.message : tr('Versionnement impossible.'));
     } finally {
       setSubmitting(false);
     }
@@ -262,7 +265,7 @@ export function ResourcesPage() {
     try {
       setDetail(await apiFetch<{ resource: Resource; versions: ResourceVersion[] }>(`/resources/${resource.id}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Détail indisponible.');
+      setError(err instanceof Error ? err.message : tr('Détail indisponible.'));
     } finally {
       setDetailLoading(false);
     }
@@ -277,7 +280,7 @@ export function ResourcesPage() {
       );
       await loadResources(true);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Téléchargement impossible.';
+      const message = err instanceof Error ? err.message : tr('Téléchargement impossible.');
       setDirectError(message);
       setError(message);
     }
@@ -287,9 +290,9 @@ export function ResourcesPage() {
     setDirectError(null);
     try {
       await downloadWithAuth(`/resources/${directId}/download`, 'acces-direct');
-      setSnackbar('Accès autorisé : le fichier a été téléchargé.');
+      setSnackbar(tr('Accès autorisé : le fichier a été téléchargé.'));
     } catch (err) {
-      setDirectError(err instanceof Error ? err.message : 'Accès refusé.');
+      setDirectError(err instanceof Error ? err.message : tr('Accès refusé.'));
     }
   }
 
@@ -297,12 +300,11 @@ export function ResourcesPage() {
     <>
       <PageHeader
         title="Ressources pédagogiques"
-        subtitle="Arborescence Spécialité → Niveau → Module · contrôle d’accès RBAC serveur et versionnement."
-        eyebrow="Ressources · M3"
+        subtitle="Arborescence spécialité → niveau → module · contrôle d’accès serveur (RBAC) et versionnement des fichiers."
         actions={
           canUpload ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setUploadOpen(true)}>
-              Déposer une ressource
+              {tr('Déposer une ressource')}
             </Button>
           ) : undefined
         }
@@ -315,10 +317,7 @@ export function ResourcesPage() {
           <Card>
             <CardContent>
               <Typography variant="h3" gutterBottom>
-                Arborescence des modules
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                Spécialité → Niveau → Module
+                {tr('Arborescence des modules')}
               </Typography>
               <List dense disablePadding>
                 {[...moduleTree.entries()].map(([specialite, levels]) => {
@@ -354,7 +353,7 @@ export function ResourcesPage() {
                                   sx={{ borderRadius: 1.5 }}
                                 >
                                   <ListItemIcon sx={{ minWidth: 30 }}>
-                                    <SchoolIcon fontSize="small" color="secondary" />
+                                    <SchoolIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                                   </ListItemIcon>
                                   <ListItemText
                                     primary={niveau}
@@ -405,7 +404,7 @@ export function ResourcesPage() {
                     </Typography>
                     <Chip label={selectedModule.departement} size="small" variant="outlined" />
                     <Typography variant="caption" color="text.secondary">
-                      Seuil d’absence : {Math.round(selectedModule.seuilAbsence * 100)} %
+                      {tr('Seuil d’absence')} : {Math.round(selectedModule.seuilAbsence * 100)} %
                     </Typography>
                   </Stack>
                 </>
@@ -416,10 +415,10 @@ export function ResourcesPage() {
           <Card>
             <CardContent>
               <Typography variant="h3" gutterBottom>
-                CEIL — Langues (Bonus)
+                {tr('CEIL — Langues (Bonus)')}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                Accès aux ressources linguistiques du Centre d’Enseignement Intensif des Langues.
+                {tr('Accès aux ressources linguistiques du Centre d’Enseignement Intensif des Langues.')}
               </Typography>
               <Button
                 size="small"
@@ -431,13 +430,51 @@ export function ResourcesPage() {
                 rel="noopener noreferrer"
                 fullWidth
               >
-                Ouvrir les ressources CEIL
+                {tr('Ouvrir les ressources CEIL')}
               </Button>
             </CardContent>
           </Card>
         </Stack>
 
         <Box>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={{ xs: 0.25, sm: 2.5 }}
+            sx={{
+              mb: 2,
+              px: 2,
+              py: 1.25,
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: '6px',
+              bgcolor: 'background.paper',
+            }}
+            aria-label={tr('Résumé des ressources du module')}
+          >
+            <Typography variant="body2">
+              <Box component="span" sx={{ fontWeight: 600 }}>
+                {loading ? '…' : resources.length}
+              </Box>{' '}
+              {tr('ressource(s)')}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                {loading ? '…' : totalDownloads}
+              </Box>{' '}
+              {tr('téléchargement(s) cumulés')}
+            </Typography>
+            {selectedModule && (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                noWrap
+                sx={{ ml: { sm: 'auto' }, display: { xs: 'none', sm: 'block' } }}
+              >
+                {selectedModule.intitule}
+              </Typography>
+            )}
+          </Stack>
+
           {(role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
             <Box
               sx={{
@@ -450,29 +487,28 @@ export function ResourcesPage() {
               <Card>
                 <CardContent>
                   <ChartHeader
-                    eyebrow="Usage"
-                    title="Téléchargements par ressource"
-                    subtitle={`${resources.length} ressource(s) · ${totalDownloads} téléchargement(s) cumulés`}
+                    title={tr('Téléchargements par ressource')}
+                    subtitle={tr('Ressources du module, classées par téléchargements.')}
                   />
                   {downloadBars.length > 0 ? (
                     <HorizontalBarChart data={downloadBars} />
                   ) : (
                     <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
-                      Aucune ressource pour ce module.
+                      {tr('Aucune ressource pour ce module.')}
                     </Typography>
                   )}
                 </CardContent>
               </Card>
               <Card>
                 <CardContent>
-                  <ChartHeader eyebrow="Typologie" title="Types de ressources" subtitle="Répartition du module sélectionné." />
+                  <ChartHeader title={tr('Types de ressources')} subtitle={tr('Répartition du module sélectionné.')} />
                   <DonutChart
                     segments={typeSegments}
                     size={138}
                     thickness={15}
                     stacked
                     centerValue={resources.length}
-                    centerLabel="ressources"
+                    centerLabel={tr('ressources')}
                   />
                 </CardContent>
               </Card>
@@ -501,30 +537,30 @@ export function ResourcesPage() {
                           {resource.moduleId} · v{resource.currentVersion} · {formatSize(resource.taille)}
                         </Typography>
                       </Box>
-                      <Chip label={TYPE_LABELS[resource.type]} size="small" color="secondary" variant="outlined" />
+                      <Chip label={tr(TYPE_LABELS[resource.type])} size="small" variant="outlined" />
                     </Stack>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
                       {resource.auteurNom} · {new Date(resource.date).toLocaleDateString('fr-FR')}
                     </Typography>
                     <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>
                       {resource.audienceGroupeId ? (
-                        <Chip label={`Groupe ${resource.audienceGroupeId}`} size="small" variant="outlined" />
+                        <Chip label={`${tr('Groupe')} ${resource.audienceGroupeId}`} size="small" variant="outlined" />
                       ) : (
-                        <Chip label="Tous les groupes du module" size="small" variant="outlined" />
+                        <Chip label={tr('Tous les groupes du module')} size="small" variant="outlined" />
                       )}
-                      <Chip label={`${resource.telechargements || 0} téléchargement(s)`} size="small" variant="outlined" />
+                      <Chip label={`${resource.telechargements || 0} ${tr('téléchargement(s)')}`} size="small" variant="outlined" />
                     </Stack>
                     <Divider sx={{ my: 2 }} />
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                       <Button size="small" variant="contained" startIcon={<DownloadIcon />} onClick={() => void download(resource)}>
-                        Télécharger
+                        {tr('Télécharger')}
                       </Button>
                       <Button size="small" startIcon={<HistoryIcon />} onClick={() => void openDetail(resource)}>
-                        Versions
+                        {tr('Versions')}
                       </Button>
                       {role === 'A2' && (claims?.moduleIds || []).includes(resource.moduleId) && (
                         <Button size="small" startIcon={<UploadFileIcon />} onClick={() => setVersionTarget(resource)}>
-                          Nouvelle version
+                          {tr('Nouvelle version')}
                         </Button>
                       )}
                     </Stack>
@@ -533,8 +569,7 @@ export function ResourcesPage() {
               ))}
               {resources.length === 0 && (
                 <Alert severity="info">
-                  Aucune ressource visible pour ce module. Les ressources peuvent être limitées à
-                  un groupe.
+                  {tr('Aucune ressource visible pour ce module. Les ressources peuvent être limitées à un groupe.')}
                 </Alert>
               )}
             </Box>
@@ -542,28 +577,27 @@ export function ResourcesPage() {
 
           <Accordion sx={{ mt: 3 }}>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-              <Typography fontWeight={700}>Contrôle d’accès direct (démonstration)</Typography>
+              <Typography fontWeight={700}>{tr('Contrôle d’accès direct (démonstration)')}</Typography>
             </AccordionSummary>
             <AccordionDetails>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Testez l’accès à une ressource par son identifiant, comme le ferait un autre profil.
-                Le serveur vérifie les claims Supabase, pas seulement l’interface.
+                {tr('Testez l’accès à une ressource par son identifiant, comme le ferait un autre profil. Le serveur vérifie les claims Supabase, pas seulement l’interface.')}
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <TextField
                   size="small"
-                  label="Identifiant de ressource"
+                  label={tr('Identifiant de ressource')}
                   value={directId}
                   onChange={(event) => setDirectId(event.target.value)}
                   fullWidth
                 />
                 <Button variant="outlined" onClick={() => void testDirectAccess()}>
-                  Tester
+                  {tr('Tester')}
                 </Button>
               </Stack>
               {directError && <Alert severity="error" sx={{ mt: 2 }}>{directError}</Alert>}
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                Exemples : RESS-M1-BIB-1 (M1) · RESS-M2-TD-G1 (M2, groupe G1).
+                {tr('Exemples')} : RESS-M1-BIB-1 (M1) · RESS-M2-TD-G1 (M2, {tr('groupe')} G1).
               </Typography>
             </AccordionDetails>
           </Accordion>
@@ -571,12 +605,12 @@ export function ResourcesPage() {
       </Box>
 
       <Dialog open={uploadOpen} onClose={() => setUploadOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>Déposer une ressource — {selectedModule?.intitule}</DialogTitle>
+        <DialogTitle>{tr('Déposer une ressource')} — {selectedModule?.intitule}</DialogTitle>
         <DialogContent>
           <Stack component="form" spacing={2} onSubmit={submitUpload} sx={{ mt: 1 }}>
             <TextField
               select
-              label="Type"
+              label={tr('Type')}
               value={uploadType}
               onChange={(event) => setUploadType(event.target.value as ResourceType)}
               fullWidth
@@ -588,20 +622,20 @@ export function ResourcesPage() {
               ))}
             </TextField>
             <TextField
-              label="Intitulé"
+              label={tr('Intitulé')}
               value={uploadTitle}
               onChange={(event) => setUploadTitle(event.target.value)}
-              placeholder="Ex. Chapitre 3 — complexité"
+              placeholder={tr('Ex. Chapitre 3 — complexité')}
               fullWidth
             />
             <TextField
               select
-              label="Audience"
+              label={tr('Audience')}
               value={audienceGroupeId}
               onChange={(event) => setAudienceGroupeId(event.target.value)}
               fullWidth
             >
-              <MenuItem value="">Tous les groupes du module</MenuItem>
+              <MenuItem value="">{tr('Tous les groupes du module')}</MenuItem>
               {eligibleGroups.map((group) => (
                 <MenuItem key={group.id} value={group.id}>
                   {group.libelle}
@@ -609,7 +643,7 @@ export function ResourcesPage() {
               ))}
             </TextField>
             <Button variant="outlined" component="label" startIcon={<UploadFileIcon />}>
-              {file ? file.name : 'Choisir un fichier (PDF, PPT, MP4, DOC, TXT — 25 Mo max.)'}
+              {file ? file.name : tr('Choisir un fichier (PDF, PPT, MP4, DOC, TXT — 25 Mo max.)')}
               <input
                 hidden
                 type="file"
@@ -618,14 +652,14 @@ export function ResourcesPage() {
               />
             </Button>
             <Typography variant="caption" color="text.secondary">
-              Le fichier est renommé avec un UUID et stocké dans un bucket Supabase Storage privé.
+              {tr('Le fichier est renommé avec un UUID et stocké dans un bucket Supabase Storage privé.')}
             </Typography>
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setUploadOpen(false)} disabled={submitting}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button type="submit" variant="contained" disabled={!file || submitting}>
-                {submitting ? 'Dépôt…' : 'Déposer'}
+                {submitting ? tr('Dépôt…') : tr('Déposer')}
               </Button>
             </DialogActions>
           </Stack>
@@ -633,15 +667,14 @@ export function ResourcesPage() {
       </Dialog>
 
       <Dialog open={Boolean(versionTarget)} onClose={() => setVersionTarget(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Nouvelle version — {versionTarget?.intitule}</DialogTitle>
+        <DialogTitle>{tr('Nouvelle version')} — {versionTarget?.intitule}</DialogTitle>
         <DialogContent>
           <Stack component="form" spacing={2} onSubmit={submitVersion} sx={{ mt: 1 }}>
             <Alert severity="info">
-              La version actuelle reste accessible dans l’historique. Les liens de téléchargement
-              pointent vers la version courante.
+              {tr('La version actuelle reste accessible dans l’historique. Les liens de téléchargement pointent vers la version courante.')}
             </Alert>
             <Button variant="outlined" component="label" startIcon={<UploadFileIcon />}>
-              {versionFile ? versionFile.name : 'Choisir le nouveau fichier'}
+              {versionFile ? versionFile.name : tr('Choisir le nouveau fichier')}
               <input
                 hidden
                 type="file"
@@ -650,17 +683,17 @@ export function ResourcesPage() {
               />
             </Button>
             <TextField
-              label="Commentaire de version"
+              label={tr('Commentaire de version')}
               value={versionComment}
               onChange={(event) => setVersionComment(event.target.value)}
               fullWidth
             />
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setVersionTarget(null)} disabled={submitting}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button type="submit" variant="contained" disabled={!versionFile || submitting}>
-                {submitting ? 'Envoi…' : 'Publier la version'}
+                {submitting ? tr('Envoi…') : tr('Publier la version')}
               </Button>
             </DialogActions>
           </Stack>
@@ -668,7 +701,7 @@ export function ResourcesPage() {
       </Dialog>
 
       <Dialog open={Boolean(detail) || detailLoading} onClose={() => setDetail(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Historique des versions</DialogTitle>
+        <DialogTitle>{tr('Historique des versions')}</DialogTitle>
         <DialogContent>
           {detailLoading ? (
             <CircularProgress />
@@ -678,7 +711,7 @@ export function ResourcesPage() {
                 <Box>
                   <Typography variant="h3">{detail.resource.intitule}</Typography>
                   <Typography color="text.secondary">
-                    {detail.resource.moduleIntitule} · version courante v{detail.resource.currentVersion}
+                    {detail.resource.moduleIntitule} · {tr('version courante')} v{detail.resource.currentVersion}
                   </Typography>
                 </Box>
               )}
@@ -689,7 +722,7 @@ export function ResourcesPage() {
                       <Box>
                         <Typography fontWeight={700}>v{version.version} · {version.fichierNom}</Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {version.auteurNom} · {new Date(version.date).toLocaleDateString('fr-FR')} ·{' '}
+                          {version.auteurNom} · {new Date(version.date).toLocaleDateString(locale)} ·{' '}
                           {formatSize(version.taille)}
                         </Typography>
                         {version.commentaire && (
@@ -703,7 +736,7 @@ export function ResourcesPage() {
                         startIcon={<DownloadIcon />}
                         onClick={() => detail && void download(detail.resource, version.id)}
                       >
-                        Télécharger
+                        {tr('Télécharger')}
                       </Button>
                     </Stack>
                   </CardContent>
@@ -713,7 +746,7 @@ export function ResourcesPage() {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDetail(null)}>Fermer</Button>
+          <Button onClick={() => setDetail(null)}>{tr('Fermer')}</Button>
         </DialogActions>
       </Dialog>
 

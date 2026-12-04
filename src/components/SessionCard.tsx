@@ -15,6 +15,7 @@ import Typography from '@mui/material/Typography';
 import { Link as RouterLink } from 'react-router-dom';
 import type { Role, Session } from '../../shared/types';
 import { formatShortDate, weekdayName } from '../utils/date';
+import { useI18n } from '../i18n';
 import { StatusChip } from './StatusChip';
 
 export function SessionCard({
@@ -32,6 +33,8 @@ export function SessionCard({
   onDeleteDraft?: (session: Session) => void;
   onProposeRattrapage?: (session: Session) => void;
 }) {
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const canCall = role === 'A2' && session.statut !== 'annulee';
   const canProposeRattrapage =
     role === 'A2' && session.statut === 'publiee' && Boolean(onProposeRattrapage);
@@ -42,34 +45,32 @@ export function SessionCard({
     (session.statut === 'publiee' || session.statut === 'rattrapage');
 
   const dateLabel = weeklyCount
-    ? `Chaque ${weekdayName(session.jour)} · ${weeklyCount} sem.`
-    : formatShortDate(session.jour);
+    ? `${tr('Chaque')} ${weekdayName(session.jour, locale)} · ${weeklyCount} ${tr('sem.')}`
+    : formatShortDate(session.jour, locale);
 
   return (
     <Card sx={{ height: '100%' }}>
       <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, height: '100%' }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
-          <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-            {dateLabel}
-          </Typography>
-          <StatusChip value={session.statut} />
-        </Stack>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+            <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
+              {dateLabel}
+            </Typography>
+            <StatusChip value={session.statut} />
+          </Stack>
         <Typography variant="h3">{session.moduleIntitule}</Typography>
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
           <Chip
-            label={session.type === 'CM' ? 'CM · Section' : session.type}
+            label={session.type === 'CM' ? tr('CM · Section') : session.type}
             size="small"
-            color="secondary"
             variant="outlined"
           />
           <Chip label={session.groupeLibelle} size="small" variant="outlined" />
           {session.isWeekly && (
             <Chip
               icon={<RepeatIcon />}
-              label="Hebdo"
+              label={tr('Hebdo')}
               size="small"
               variant="outlined"
-              color="primary"
             />
           )}
         </Stack>
@@ -99,7 +100,7 @@ export function SessionCard({
                 size="small"
                 sx={{ flex: 1 }}
               >
-                Faire l’appel
+                {tr('Faire l’appel')}
               </Button>
             )}
             {canProposeRattrapage && (
@@ -110,7 +111,7 @@ export function SessionCard({
                 startIcon={<EventRepeatIcon />}
                 onClick={() => onProposeRattrapage?.(session)}
               >
-                Rattrapage
+                {tr('Rattrapage')}
               </Button>
             )}
             {canEditDraft && (
@@ -121,7 +122,7 @@ export function SessionCard({
                 onClick={() => onEditDraft?.(session)}
                 sx={{ flex: 1 }}
               >
-                Modifier
+                {tr('Modifier')}
               </Button>
             )}
             {canDeleteDraft && (
@@ -133,7 +134,7 @@ export function SessionCard({
                 onClick={() => onDeleteDraft?.(session)}
                 sx={{ flex: canEditDraft ? undefined : 1 }}
               >
-                Supprimer
+                {tr('Supprimer')}
               </Button>
             )}
             {canInspectRoster && (
@@ -145,7 +146,7 @@ export function SessionCard({
                 startIcon={<VisibilityIcon />}
                 fullWidth
               >
-                Consulter l’appel
+                {tr('Consulter l’appel')}
               </Button>
             )}
           </Stack>

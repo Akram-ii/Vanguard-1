@@ -2,54 +2,40 @@ import type { ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { brand } from '../theme';
+import { useI18n } from '../i18n';
 
 export function PageHeader({
   title,
   subtitle,
   actions,
-  eyebrow,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
-  eyebrow?: string;
 }) {
+  const { tr } = useI18n();
+
   return (
     <Stack
       direction={{ xs: 'column', md: 'row' }}
       spacing={2}
-      alignItems={{ xs: 'flex-start', md: 'center' }}
+      alignItems={{ xs: 'flex-start', md: 'flex-end' }}
       justifyContent="space-between"
-      sx={{ mb: { xs: 2.5, md: 3.5 }, gap: 2 }}
+      sx={{
+        mb: { xs: 2.5, md: 3 },
+        pb: 2,
+        borderBottom: '1px solid',
+        borderColor: 'divider',
+      }}
     >
       <Box sx={{ minWidth: 0 }}>
-        <Stack direction="row" spacing={1.5} alignItems="center">
-          <Box
-            aria-hidden
-            sx={{
-              width: 4,
-              height: 38,
-              borderRadius: 2,
-              backgroundColor: brand.navy,
-              flexShrink: 0,
-            }}
-          />
-          <Box sx={{ minWidth: 0 }}>
-            {eyebrow && (
-              <Typography variant="overline" sx={{ color: 'text.secondary', display: 'block', mb: 0.25 }}>
-                {eyebrow}
-              </Typography>
-            )}
-            <Typography variant="h1">{title}</Typography>
-          </Box>
-        </Stack>
+        <Typography variant="h1">{tr(title)}</Typography>
         {subtitle && (
           <Typography
             color="text.secondary"
-            sx={{ mt: 1, ml: { xs: 0, sm: 3.5 }, maxWidth: 840, fontSize: '0.95rem' }}
+            sx={{ mt: 0.75, maxWidth: 820, fontSize: '0.92rem' }}
           >
-            {subtitle}
+            {tr(subtitle)}
           </Typography>
         )}
       </Box>

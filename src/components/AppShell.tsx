@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
@@ -23,28 +23,35 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import SecurityIcon from '@mui/icons-material/Security';
-import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import type { Role } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n, type Lang } from '../i18n';
-import { brand } from '../theme';
-import { BrandBar, BrandLogo } from './Brand';
+import { brand, fonts } from '../theme';
+import { BrandLogo } from './Brand';
 import { NotificationBell } from './NotificationBell';
 
-const DRAWER_WIDTH = 272;
-const APPBAR_HEIGHT = 70;
+const DRAWER_WIDTH = 264;
+const DRAWER_COLLAPSED_WIDTH = 80;
+const APPBAR_HEIGHT = 64;
 
 export function AppShell() {
   const { profile, claims, role, signOut } = useAuth();
-  const { lang, setLang, t } = useI18n();
+  const { lang, setLang, t, tr } = useI18n();
   const theme = useTheme();
-  const desktop = useMediaQuery(theme.breakpoints.up('md'));
+  const isRtl = lang === 'ar';
+  // Keep the persistent sidebar on tablets and split-screen windows too. Below
+  // `sm`, it becomes the slide-over drawer opened from the hamburger button.
+  const desktop = useMediaQuery(theme.breakpoints.up('sm'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
   const location = useLocation();
+  // On persistent layouts the navigation is always a compact icon rail. It
+  // expands over the content while the pointer is inside, then collapses again.
+  const sidebarExpanded = !desktop || sidebarHovered;
   const nav = [
     { to: '/', label: t.dashboard, icon: <DashboardIcon />, roles: ['A1', 'A2', 'A3', 'N1', 'N2', 'N3'] as Role[] },
     { to: '/emploi-du-temps', label: t.timetable, icon: <CalendarMonthIcon />, roles: ['A1', 'A2', 'A3', 'N1', 'N2', 'N3'] as Role[] },
@@ -60,29 +67,47 @@ export function AppShell() {
     .map((part) => part[0])
     .join('')
     .toUpperCase();
+  const accountLabel = [
+    displayName,
+    role ? t.roles[role] : '',
+    claims?.departement || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const drawer = (
     <Box
+      onMouseEnter={() => {
+        if (desktop) setSidebarHovered(true);
+      }}
+      onMouseLeave={() => {
+        if (desktop) setSidebarHovered(false);
+      }}
       sx={{
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
         color: '#fff',
-        background: `linear-gradient(180deg, ${brand.navyDeep} 0%, ${brand.navy} 52%, #143451 100%)`,
+        backgroundColor: brand.navyDeep,
       }}
     >
-      <Box sx={{ px: 2.25, py: 2.25 }}>
-        <BrandLogo inverted />
+      <Box
+        sx={{
+          px: sidebarExpanded ? 2.5 : 1.25,
+          py: 2.25,
+          minHeight: 86,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: sidebarExpanded ? 'flex-start' : 'center',
+        }}
+      >
+        <BrandLogo
+          inverted
+          showText={sidebarExpanded}
+          size={sidebarExpanded ? 50 : 38}
+        />
       </Box>
-      <Box sx={{ px: 2.5, pb: 1 }}>
-        <Typography
-          variant="overline"
-          sx={{ color: alpha('#fff', 0.45), fontSize: '0.62rem' }}
-        >
-          Navigation
-        </Typography>
-      </Box>
-      <List sx={{ px: 1.25, pb: 1.5, flex: 1 }}>
+      <List sx={{ px: sidebarExpanded ? 1.25 : 1, py: 1.5, flex: 1 }}>
         {nav.map((item) => {
           const active = location.pathname === item.to;
           return (
@@ -92,92 +117,114 @@ export function AppShell() {
               to={item.to}
               selected={active}
               onClick={() => setMobileOpen(false)}
+              aria-label={item.label}
+              aria-current={active ? 'page' : undefined}
               sx={{
                 position: 'relative',
-                mb: 0.5,
-                pl: 1.75,
-                py: 1.1,
-                color: alpha('#fff', active ? 1 : 0.72),
-                '& .MuiListItemIcon-root': { color: alpha('#fff', active ? 1 : 0.6), minWidth: 38 },
-                '& .MuiListItemText-primary': { fontWeight: active ? 700 : 550, fontSize: '0.9rem' },
-                '&:hover': { backgroundColor: alpha('#fff', 0.07), color: '#fff' },
+                mb: 0.25,
+                px: sidebarExpanded ? 1.75 : 0,
+                py: 1,
+                borderRadius: '6px',
+                justifyContent: sidebarExpanded ? 'flex-start' : 'center',
+                color: alpha('#fff', active ? 1 : 0.7),
+                '& .MuiListItemIcon-root': {
+                  color: alpha('#fff', active ? 0.95 : 0.55),
+                  minWidth: sidebarExpanded ? 36 : 0,
+                  justifyContent: 'center',
+                },
+                '& .MuiListItemText-primary': { fontWeight: active ? 600 : 500, fontSize: '0.88rem' },
+                '&:hover': { backgroundColor: alpha('#fff', 0.06), color: '#fff' },
                 '&:hover .MuiListItemIcon-root': { color: '#fff' },
                 ...(active && {
-                  backgroundColor: alpha(brand.red, 0.18),
+                  backgroundColor: alpha('#fff', 0.08),
                   color: '#fff',
                   '&::before': {
                     content: '""',
                     position: 'absolute',
-                    left: 0,
-                    top: '22%',
-                    bottom: '22%',
-                    width: 3,
-                    borderRadius: 3,
+                    insetInlineStart: 0,
+                    top: '20%',
+                    bottom: '20%',
+                    width: 2,
                     backgroundColor: brand.red,
                   },
                 }),
-                '&.Mui-selected:hover': { backgroundColor: alpha(brand.red, 0.24) },
+                '&.Mui-selected:hover': { backgroundColor: alpha('#fff', 0.1) },
               }}
             >
               <ListItemIcon>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.label} />
-              {active && <KeyboardArrowRightIcon sx={{ fontSize: 18, color: alpha('#fff', 0.55) }} />}
+              {sidebarExpanded && <ListItemText primary={item.label} />}
             </ListItemButton>
           );
         })}
       </List>
-      <Box sx={{ px: 2, pb: 1.5 }}>
+      <Box
+        sx={{
+          borderTop: `1px solid ${alpha('#fff', 0.08)}`,
+          px: sidebarExpanded ? 2.25 : 1,
+          py: 1.75,
+        }}
+      >
         <Box
           sx={{
-            borderRadius: 2.5,
-            p: 1.5,
-            backgroundColor: alpha('#fff', 0.05),
-            border: `1px solid ${alpha('#fff', 0.09)}`,
+            display: 'flex',
+            flexDirection: sidebarExpanded ? 'row' : 'column',
+            alignItems: 'center',
+            gap: sidebarExpanded ? 1.25 : 0.75,
+            minWidth: 0,
           }}
         >
-          <StackRow>
+          <Tooltip
+            title={sidebarExpanded ? '' : accountLabel}
+            placement={isRtl ? 'left' : 'right'}
+            arrow
+            disableHoverListener={sidebarExpanded}
+          >
             <Avatar
               sx={{
-                width: 38,
-                height: 38,
-                fontSize: 13,
-                bgcolor: alpha('#fff', 0.14),
+                width: 34,
+                height: 34,
+                fontSize: 12,
+                bgcolor: alpha('#fff', 0.12),
                 color: '#fff',
-                border: `1px solid ${alpha('#fff', 0.18)}`,
               }}
             >
               {initials}
             </Avatar>
+          </Tooltip>
+          {sidebarExpanded && (
             <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography sx={{ fontWeight: 700, fontSize: '0.86rem', lineHeight: 1.2 }} noWrap>
+              <Typography sx={{ fontWeight: 600, fontSize: '0.84rem', lineHeight: 1.25 }} noWrap>
                 {displayName}
               </Typography>
               <Typography
                 variant="caption"
-                sx={{ color: alpha('#fff', 0.6), display: 'block', lineHeight: 1.3 }}
+                sx={{ color: alpha('#fff', 0.55), display: 'block', lineHeight: 1.3 }}
                 noWrap
               >
                 {role ? t.roles[role] : ''}
                 {claims?.departement ? ` · ${claims.departement}` : ''}
               </Typography>
             </Box>
-            <Tooltip title={t.signOut}>
-              <IconButton
-                size="small"
-                onClick={() => void signOut()}
-                sx={{ color: alpha('#fff', 0.7), '&:hover': { color: '#fff', backgroundColor: alpha('#fff', 0.08) } }}
-              >
-                <LogoutIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </StackRow>
+          )}
+          <Tooltip title={t.signOut} placement={sidebarExpanded ? 'top' : isRtl ? 'left' : 'right'}>
+            <IconButton
+              size="small"
+              onClick={() => void signOut()}
+              aria-label={t.signOut}
+              sx={{ color: alpha('#fff', 0.65), '&:hover': { color: '#fff', backgroundColor: alpha('#fff', 0.08) } }}
+            >
+              <LogoutIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Box>
-        <Typography
-          variant="caption"
-          sx={{ display: 'block', mt: 1.25, textAlign: 'center', color: alpha('#fff', 0.35), fontSize: '0.65rem' }}
-        >
-          UBMA · UNISOL — R2 Pédagogie
-        </Typography>
+        {sidebarExpanded && (
+          <Typography
+            variant="caption"
+            sx={{ display: 'block', mt: 1.25, color: alpha('#fff', 0.3), fontSize: '0.65rem' }}
+          >
+            UBMA · UNISOL — R2 Pédagogie
+          </Typography>
+        )}
       </Box>
     </Box>
   );
@@ -190,13 +237,12 @@ export function AppShell() {
         className="no-print"
         sx={{ zIndex: theme.zIndex.drawer + 1, borderBottom: `1px solid ${brand.border}` }}
       >
-        <BrandBar height={3} />
         <Toolbar sx={{ gap: 1 }}>
           {!desktop && (
             <IconButton
               edge="start"
               onClick={() => setMobileOpen(true)}
-              aria-label="Ouvrir le menu"
+              aria-label={tr('Ouvrir le menu')}
               sx={{ mr: 0.5, color: 'text.primary' }}
             >
               <MenuIcon />
@@ -208,27 +254,25 @@ export function AppShell() {
                 component="img"
                 src="/logo-emblem.png"
                 alt="Logo UBMA · UNISOL"
-                sx={{ height: 30, width: 'auto', display: 'block' }}
+                sx={{ height: 28, width: 'auto', display: 'block' }}
               />
             )}
             <Box sx={{ minWidth: 0 }}>
               <Typography
                 sx={{
-                  fontFamily: '"Sora", "Inter", sans-serif',
-                  fontWeight: 750,
-                  fontSize: { xs: '0.9rem', sm: '1rem' },
-                  letterSpacing: '-0.02em',
-                  lineHeight: 1.2,
+                  fontFamily: fonts.display,
+                  fontWeight: 600,
+                  fontSize: { xs: '0.95rem', sm: '1.02rem' },
+                  letterSpacing: '-0.01em',
+                  lineHeight: 1.25,
                 }}
                 noWrap
               >
-                {desktop ? t.appName : 'PUI · R2 Pédagogie'}
+                PUI · R2 Pédagogie
               </Typography>
-              {desktop && (
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }} noWrap>
-                  Module R2 · Emploi du temps, présences &amp; ressources
-                </Typography>
-              )}
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }} noWrap>
+                UBMA · UNISOL
+              </Typography>
             </Box>
           </Box>
           <ToggleButtonGroup
@@ -241,7 +285,7 @@ export function AppShell() {
               display: { xs: 'none', sm: 'inline-flex' },
               '& .MuiToggleButton-root': { minHeight: 32, px: 1.25, fontSize: '0.75rem' },
             }}
-            aria-label="Langue"
+            aria-label={tr('Langue')}
           >
             <ToggleButton value="fr">FR</ToggleButton>
             <ToggleButton value="en">EN</ToggleButton>
@@ -250,17 +294,16 @@ export function AppShell() {
           <NotificationBell />
           <IconButton
             onClick={(event) => setUserMenu(event.currentTarget)}
-            aria-label="Compte"
+            aria-label={tr('Compte')}
             sx={{ p: 0.5 }}
           >
             <Avatar
               sx={{
-                width: 36,
-                height: 36,
-                fontSize: 13,
+                width: 34,
+                height: 34,
+                fontSize: 12,
                 bgcolor: brand.navy,
                 color: '#fff',
-                boxShadow: `0 0 0 2px #fff, 0 0 0 3px ${alpha(brand.navy, 0.18)}`,
               }}
             >
               {initials}
@@ -289,19 +332,33 @@ export function AppShell() {
         </Toolbar>
       </AppBar>
 
-      <Box component="nav" className="no-print" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
+      <Box
+        component="nav"
+        id="app-sidebar"
+        className="no-print"
+        sx={{
+          width: { sm: DRAWER_COLLAPSED_WIDTH },
+          flexShrink: { sm: 0 },
+        }}
+      >
         {desktop ? (
           <Drawer
             variant="permanent"
             open
+            anchor={isRtl ? 'right' : 'left'}
             sx={{
               '& .MuiDrawer-paper': {
-                width: DRAWER_WIDTH,
+                width: sidebarExpanded ? DRAWER_WIDTH : DRAWER_COLLAPSED_WIDTH,
+                transition: theme.transitions.create('width', {
+                  duration: theme.transitions.duration.shorter,
+                }),
+                overflowX: 'hidden',
                 boxSizing: 'border-box',
                 top: APPBAR_HEIGHT,
                 height: `calc(100% - ${APPBAR_HEIGHT}px)`,
                 border: 'none',
-                boxShadow: `8px 0 30px ${alpha(brand.navy, 0.06)}`,
+                borderInlineStart: `1px solid ${alpha('#fff', 0.06)}`,
+                boxShadow: 'none',
               },
             }}
           >
@@ -312,6 +369,7 @@ export function AppShell() {
             variant="temporary"
             open={mobileOpen}
             onClose={() => setMobileOpen(false)}
+            anchor={isRtl ? 'right' : 'left'}
             ModalProps={{ keepMounted: true }}
             sx={{
               '& .MuiDrawer-paper': {
@@ -331,7 +389,7 @@ export function AppShell() {
         sx={{
           flexGrow: 1,
           p: { xs: 2, sm: 3, md: 4 },
-          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          width: { sm: `calc(100% - ${DRAWER_COLLAPSED_WIDTH}px)` },
           mt: `${APPBAR_HEIGHT}px`,
           minWidth: 0,
         }}
@@ -342,8 +400,4 @@ export function AppShell() {
       </Box>
     </Box>
   );
-}
-
-function StackRow({ children }: { children: ReactNode }) {
-  return <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>{children}</Box>;
 }

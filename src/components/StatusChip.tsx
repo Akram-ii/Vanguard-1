@@ -1,4 +1,5 @@
 import Chip from '@mui/material/Chip';
+import { useI18n } from '../i18n';
 
 const MAP: Record<string, { label: string; color: 'success' | 'warning' | 'error' | 'info' | 'default' }> = {
   brouillon: { label: 'Brouillon', color: 'warning' },
@@ -13,6 +14,7 @@ const MAP: Record<string, { label: string; color: 'success' | 'warning' | 'error
 };
 
 export function StatusChip({ value, size = 'small' }: { value: string; size?: 'small' | 'medium' }) {
+  const { tr } = useI18n();
   const entry = MAP[value] || { label: value, color: 'default' as const };
-  return <Chip label={entry.label} color={entry.color} size={size} variant="outlined" />;
+  return <Chip label={tr(entry.label)} color={entry.color} size={size} variant="outlined" />;
 }

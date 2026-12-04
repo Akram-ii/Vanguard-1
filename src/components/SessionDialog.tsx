@@ -28,6 +28,7 @@ import { apiFetch, ApiError } from '../api';
 import { SEMESTER } from '../constants';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate, isoDate, studyWeekStart } from '../utils/date';
+import { useI18n } from '../i18n';
 
 interface Catalog {
   modules: (Module & { id: string })[];
@@ -66,6 +67,8 @@ export function SessionDialog({
   defaultSectionKey?: string;
   defaultGroupId?: string;
 }) {
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -173,12 +176,12 @@ export function SessionDialog({
           setFin('10:00');
           setEditScope('series');
         })
-        .catch((err) => setError(err instanceof Error ? err.message : 'Catalogue indisponible.'))
+        .catch((err) => setError(err instanceof Error ? err.message : tr('Catalogue indisponible.')))
         .finally(() => {
           if (!silent) setLoading(false);
         });
     },
-    [open, editingSession, defaultWeekStart, defaultSectionKey, defaultGroupId],
+    [open, editingSession, defaultWeekStart, defaultSectionKey, defaultGroupId, tr],
   );
 
   useEffect(() => {
@@ -217,7 +220,7 @@ export function SessionDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!isStudyDayIso(effectiveJour)) {
-      setError('Les séances ne peuvent avoir lieu que du dimanche au jeudi (pas de cours le vendredi ni le samedi).');
+      setError(tr('Les séances ne peuvent avoir lieu que du dimanche au jeudi (pas de cours le vendredi ni le samedi).'));
       return;
     }
     setError(null);
@@ -262,7 +265,7 @@ export function SessionDialog({
         setConflicts(details?.conflicts || []);
         setSuggestions(details?.suggestions || []);
       } else {
-        setError(err instanceof Error ? err.message : 'Enregistrement impossible.');
+        setError(err instanceof Error ? err.message : tr('Enregistrement impossible.'));
       }
     } finally {
       setSaving(false);
@@ -288,25 +291,23 @@ export function SessionDialog({
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
-        {editingSession ? 'Modifier la séance — brouillon' : 'Nouvelle séance — brouillon'}
+        {tr(editingSession ? 'Modifier la séance — brouillon' : 'Nouvelle séance — brouillon')}
       </DialogTitle>
       <DialogContent>
         <Stack component="form" spacing={2} onSubmit={submit} sx={{ mt: 1 }}>
           <Alert severity="info">
-            L’EDT est structuré par <strong>section</strong> (pour les cours CM) et par{' '}
-            <strong>groupe</strong> (pour les TD/TP), du <strong>dimanche au jeudi</strong>.
+            {tr('L’EDT est structuré par section (pour les cours CM) et par groupe (pour les TD/TP), du dimanche au jeudi.')}
           </Alert>
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && <Alert severity="error">{tr(error)}</Alert>}
           {studyDayInvalid && (
             <Alert severity="warning">
-              Le jour choisi tombe un vendredi ou un samedi. Choisissez un jour d’étude entre le
-              dimanche et le jeudi.
+              {tr('Le jour choisi tombe un vendredi ou un samedi. Choisissez un jour d’étude entre le dimanche et le jeudi.')}
             </Alert>
           )}
           {conflicts.length > 0 && (
             <Alert severity="warning">
               <Typography fontWeight={700} sx={{ mb: 1 }}>
-                {conflicts.length} conflit(s) détecté(s) côté serveur :
+                {conflicts.length} {tr('conflit(s) détecté(s) côté serveur :')}
               </Typography>
               <Stack component="ul" spacing={0.5} sx={{ pl: 2, m: 0 }}>
                 {conflicts.map((conflict, index) => (
@@ -320,10 +321,10 @@ export function SessionDialog({
           {suggestions.length > 0 && (
             <Alert severity="info">
               <Typography fontWeight={700} sx={{ mb: 0.5 }}>
-                Créneaux libres proposés (dimanche – jeudi)
+                {tr('Créneaux libres proposés (dimanche – jeudi)')}
               </Typography>
               <Typography variant="body2" sx={{ mb: 1.25 }}>
-                Ces créneaux sont disponibles pour l’enseignant, la salle et la section/groupe :
+                {tr('Ces créneaux sont disponibles pour l’enseignant, la salle et la section/groupe :')}
               </Typography>
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                 {suggestions.map((suggestion) => (
@@ -334,7 +335,7 @@ export function SessionDialog({
                     onClick={() => applySuggestion(suggestion)}
                     sx={{ textTransform: 'none' }}
                   >
-                    {formatLongDate(suggestion.jour)} · {suggestion.creneau.debut}–
+                    {formatLongDate(suggestion.jour, locale)} · {suggestion.creneau.debut}–
                     {suggestion.creneau.fin}
                   </Button>
                 ))}
@@ -345,7 +346,7 @@ export function SessionDialog({
           {!editingSession ? (
             <Box>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
-                Mode de planification
+                {tr('Mode de planification')}
               </Typography>
               <ToggleButtonGroup
                 size="small"
@@ -354,10 +355,10 @@ export function SessionDialog({
                 onChange={(_e, val) => val && setRecurrence(val)}
               >
                 <ToggleButton value="hebdomadaire">
-                  Hebdomadaire (tout le semestre)
+                  {tr('Hebdomadaire (tout le semestre)')}
                 </ToggleButton>
                 <ToggleButton value="ponctuelle">
-                  Ponctuelle (ajustement / date précise)
+                  {tr('Ponctuelle (ajustement / date précise)')}
                 </ToggleButton>
               </ToggleButtonGroup>
             </Box>
@@ -365,16 +366,16 @@ export function SessionDialog({
             editingSession.isWeekly && (
               <TextField
                 select
-                label="Portée de la modification"
+                label={tr('Portée de la modification')}
                 value={editScope}
                 onChange={(e) => setEditScope(e.target.value as 'series' | 'single')}
                 fullWidth
               >
                 <MenuItem value="series">
-                  Toute la série hebdomadaire (recommandé pour l’EDT du semestre)
+                  {tr('Toute la série hebdomadaire (recommandé pour l’EDT du semestre)')}
                 </MenuItem>
                 <MenuItem value="single">
-                  Uniquement cette date ({formatLongDate(editingSession.jour)}) — ajustement ponctuel
+                  {tr('Uniquement cette date')} ({formatLongDate(editingSession.jour, locale)}) — {tr('ajustement ponctuel')}
                 </MenuItem>
               </TextField>
             )
@@ -383,45 +384,45 @@ export function SessionDialog({
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
             <TextField
               select
-              label="Section"
+              label={tr('Section')}
               value={selectedSection?.key || ''}
               onChange={(event) => handleSectionChange(event.target.value)}
               required
             >
               {sections.map((sec) => (
                 <MenuItem key={sec.key} value={sec.key}>
-                  {sec.label} ({sec.groups.length} groupe{sec.groups.length > 1 ? 's' : ''})
+                  {sec.label} ({sec.groups.length} {tr(sec.groups.length > 1 ? 'groupes' : 'groupe')})
                 </MenuItem>
               ))}
             </TextField>
 
             <TextField
               select
-              label="Type de séance"
+              label={tr('Type de séance')}
               value={type}
               onChange={(event) => setType(event.target.value as SessionType)}
               required
             >
-              <MenuItem value="CM">CM — Cours (toute la section)</MenuItem>
-              <MenuItem value="TD">TD — Travaux dirigés (par groupe)</MenuItem>
-              <MenuItem value="TP">TP — Travaux pratiques (par groupe)</MenuItem>
+              <MenuItem value="CM">{tr('CM — Cours (toute la section)')}</MenuItem>
+              <MenuItem value="TD">{tr('TD — Travaux dirigés (par groupe)')}</MenuItem>
+              <MenuItem value="TP">{tr('TP — Travaux pratiques (par groupe)')}</MenuItem>
             </TextField>
 
             {type === 'CM' ? (
               <TextField
-                label="Audience"
-                value={`Toute la section (${selectedSection?.label || '—'})`}
+                label={tr('Audience')}
+                value={`${tr('Toute la section')} (${selectedSection?.label || '—'})`}
                 disabled
-                helperText="Un cours (CM) bloque la section entière."
+                helperText={tr('Un cours (CM) bloque la section entière.')}
               />
             ) : (
               <TextField
                 select
-                label="Groupe"
+                label={tr('Groupe')}
                 value={sectionGroups.some((g) => g.id === groupeId) ? groupeId : sectionGroups[0]?.id || ''}
                 onChange={(event) => setGroupeId(event.target.value)}
                 required
-                helperText="TD/TP affectés à un groupe de la section."
+                helperText={tr('TD/TP affectés à un groupe de la section.')}
               >
                 {sectionGroups.map((group) => (
                   <MenuItem key={group.id} value={group.id}>
@@ -433,7 +434,7 @@ export function SessionDialog({
 
             <TextField
               select
-              label="Module"
+              label={tr('Module')}
               value={moduleId}
               onChange={(event) => setModuleId(event.target.value)}
               required
@@ -447,7 +448,7 @@ export function SessionDialog({
 
             <TextField
               select
-              label="Enseignant"
+              label={tr('Enseignant')}
               value={enseignantId}
               onChange={(event) => setEnseignantId(event.target.value)}
               required
@@ -461,7 +462,7 @@ export function SessionDialog({
 
             <TextField
               select
-              label="Salle"
+              label={tr('Salle')}
               value={salleCode}
               onChange={(event) => setSalleCode(event.target.value)}
               required
@@ -479,7 +480,7 @@ export function SessionDialog({
               <>
                 <TextField
                   select
-                  label="Jour d’étude (Dim – Jeu)"
+                  label={tr('Jour d’étude (Dim – Jeu)')}
                   value={studyWeekday}
                   onChange={(event) => setStudyWeekday(Number(event.target.value))}
                   required
@@ -492,39 +493,39 @@ export function SessionDialog({
                 </TextField>
                 {!editingSession ? (
                   <TextField
-                    label="Nombre de semaines"
+                    label={tr('Nombre de semaines')}
                     type="number"
                     value={weeks}
                     onChange={(event) =>
                       setWeeks(Math.max(1, Math.min(24, Number(event.target.value) || 1)))
                     }
                     inputProps={{ min: 1, max: 24 }}
-                    helperText={`À partir de la semaine du ${formatLongDate(sundayOfIso(weekStartSunday))}`}
+                    helperText={`${tr('À partir de la semaine du')} ${formatLongDate(sundayOfIso(weekStartSunday), locale)}`}
                     required
                   />
                 ) : (
                   <TextField
-                    label="Semaine de référence"
-                    value={formatLongDate(effectiveJour)}
+                    label={tr('Semaine de référence')}
+                    value={formatLongDate(effectiveJour, locale)}
                     disabled
                   />
                 )}
               </>
             ) : (
               <TextField
-                label="Date (dimanche à jeudi)"
+                label={tr('Date (dimanche à jeudi)')}
                 type="date"
                 value={jour}
                 onChange={(event) => setJour(event.target.value)}
                 InputLabelProps={{ shrink: true }}
                 error={studyDayInvalid}
-                helperText="Vendredi et samedi exclus."
+                helperText={tr('Vendredi et samedi exclus.')}
                 required
               />
             )}
 
             <TextField
-              label="Début"
+              label={tr('Début')}
               type="time"
               value={debut}
               onChange={(event) => setDebut(event.target.value)}
@@ -532,7 +533,7 @@ export function SessionDialog({
               required
             />
             <TextField
-              label="Fin"
+              label={tr('Fin')}
               type="time"
               value={fin}
               onChange={(event) => setFin(event.target.value)}
@@ -542,8 +543,7 @@ export function SessionDialog({
           </Box>
 
           <Typography variant="caption" color="text.secondary">
-            Contrôles automatiques : jours d’étude (dimanche–jeudi), disponibilité salle R13, et
-            conflits enseignant / salle / section / groupe.
+            {tr('Contrôles automatiques : jours d’étude (dimanche–jeudi), disponibilité salle R13, et conflits enseignant / salle / section / groupe.')}
           </Typography>
 
           <DialogActions sx={{ px: 0, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
@@ -559,22 +559,22 @@ export function SessionDialog({
                     onDeleteDraft(editingSession);
                   }}
                 >
-                  Supprimer le brouillon
+                  {tr('Supprimer le brouillon')}
                 </Button>
               )}
             </Box>
             <Stack direction="row" spacing={1}>
               <Button onClick={onClose} disabled={saving}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button type="submit" variant="contained" disabled={saving || loading || studyDayInvalid}>
                 {saving
-                  ? 'Enregistrement…'
+                  ? tr('Enregistrement…')
                   : editingSession
-                    ? 'Enregistrer'
+                    ? tr('Enregistrer')
                     : recurrence === 'hebdomadaire'
-                      ? `Créer le créneau (${weeks} sem.)`
-                      : 'Créer le brouillon'}
+                      ? `${tr('Créer le créneau')} (${weeks} ${tr('sem.')})`
+                      : tr('Créer le brouillon')}
               </Button>
             </Stack>
           </DialogActions>

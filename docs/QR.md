@@ -10,12 +10,14 @@ Décision de démonstration : **QR + validation enseignant**. La fenêtre de sca
 4. Le serveur vérifie :
    - la signature et l’expiration du jeton ;
    - la séance publiée et non clôturée ;
-   - l’appartenance de l’étudiant au groupe ;
+   - l’appartenance de l’étudiant au **groupe exact de la séance**, y compris pour un CM ;
    - la fenêtre de scan (début − 15 min, fin + 15 min) uniquement si `QR_ENFORCE_WINDOW=true`.
 5. Une demande est créée dans `presences/{seanceId}_{uid}` avec `mode: "qr"`, `statut: "present"` et `validation: "en_attente"`.
 6. L’enseignant voit les demandes en temps réel dans la liste d’appel et clique **Valider** ou **Refuser**.
-7. La clôture est refusée tant qu’une demande est en attente. Une validation passe la présence à `validee` ; un refus la passe à `absent`.
+7. La clôture est refusée tant qu’une demande valide est en attente. Une validation passe la présence à `validee` ; un refus la passe à `absent`. Les demandes hors groupe sont supprimées à la clôture pour ne pas la bloquer.
 8. L’étudiant voit le résultat en direct sur la page de scan et reçoit une notification.
+
+> Le CM reste affiché au niveau de la section dans l’emploi du temps, mais son appel et son QR sont limités au groupe associé à la séance. Un étudiant d’un groupe voisin de la même section est refusé.
 
 ## Anti-fraude
 

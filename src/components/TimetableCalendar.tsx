@@ -35,6 +35,7 @@ import {
   timeToMinutes,
 } from '../utils/calendar';
 import { StatusChip } from './StatusChip';
+import { useI18n } from '../i18n';
 
 const HOUR_HEIGHT = 64;
 const TIME_GUTTER = 68;
@@ -65,8 +66,8 @@ function statusAccent(status: SessionStatus, fallback: string): string {
   return fallback;
 }
 
-function buildSessionAriaLabel(session: Session): string {
-  return `${session.moduleIntitule}, ${session.type}, groupe ${session.groupeLibelle}, ${session.creneau.debut} à ${session.creneau.fin}, ${session.salleLibelle}, ${session.enseignantNom}`;
+function buildSessionAriaLabel(session: Session, tr: (text: string) => string): string {
+  return `${session.moduleIntitule}, ${session.type}, ${tr('groupe')} ${session.groupeLibelle}, ${session.creneau.debut} ${tr('à')} ${session.creneau.fin}, ${session.salleLibelle}, ${session.enseignantNom}`;
 }
 
 export function TimetableCalendar({
@@ -79,6 +80,8 @@ export function TimetableCalendar({
   onProposeRattrapage,
   onMoveSession,
 }: TimetableCalendarProps) {
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -121,18 +124,18 @@ export function TimetableCalendar({
         const date = parseIso(day);
         return {
           iso: day,
-          weekday: new Intl.DateTimeFormat('fr-FR', { weekday: 'short' })
+          weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' })
             .format(date)
             .replace('.', ''),
-          dayNumber: new Intl.DateTimeFormat('fr-FR', { day: '2-digit' }).format(date),
-          month: new Intl.DateTimeFormat('fr-FR', { month: 'short' })
+          dayNumber: new Intl.DateTimeFormat(locale, { day: '2-digit' }).format(date),
+          month: new Intl.DateTimeFormat(locale, { month: 'short' })
             .format(date)
             .replace('.', ''),
           isToday: day === todayIsoValue,
           count: grouped.get(day)?.length || 0,
         };
       }),
-    [days, grouped, todayIsoValue],
+    [days, grouped, todayIsoValue, locale],
   );
 
   useEffect(() => {
@@ -242,10 +245,9 @@ export function TimetableCalendar({
         sx={{
           border: '1px solid',
           borderColor: 'divider',
-          borderRadius: 3,
+          borderRadius: '8px',
           bgcolor: 'background.paper',
           overflow: 'hidden',
-          boxShadow: '0 1px 2px rgba(15, 31, 51, 0.04)',
         }}
       >
         <Box ref={scrollRef} className="timetable-calendar-scroll" sx={{ overflow: 'auto', maxHeight: 'min(72vh, 760px)' }}>
@@ -258,8 +260,7 @@ export function TimetableCalendar({
                 position: 'sticky',
                 top: 0,
                 zIndex: 8,
-                bgcolor: 'rgba(255, 255, 255, 0.96)',
-                backdropFilter: 'blur(8px)',
+                bgcolor: '#ffffff',
                 borderBottom: '1px solid',
                 borderColor: 'divider',
               }}
@@ -297,7 +298,7 @@ export function TimetableCalendar({
                         sx={{
                           display: 'block',
                           textTransform: 'uppercase',
-                          fontWeight: 800,
+                          fontWeight: 600,
                           letterSpacing: '0.06em',
                           lineHeight: 1.2,
                         }}
@@ -309,8 +310,8 @@ export function TimetableCalendar({
                           sx={{
                             fontSize: 22,
                             lineHeight: 1.2,
-                            fontWeight: 800,
-                            letterSpacing: '-0.03em',
+                            fontWeight: 600,
+                            letterSpacing: '-0.02em',
                             color: day.isToday ? 'primary.main' : 'text.primary',
                           }}
                         >
@@ -403,23 +404,13 @@ export function TimetableCalendar({
                           top: nowTop,
                           zIndex: 4,
                           pointerEvents: 'none',
-                          '&::before': {
-                            content: '""',
-                            position: 'absolute',
-                            left: 0,
-                            top: -3,
-                            width: 7,
-                            height: 7,
-                            borderRadius: '50%',
-                            bgcolor: 'error.main',
-                          },
                           '&::after': {
                             content: '""',
                             position: 'absolute',
                             left: 0,
                             right: 0,
                             top: 0,
-                            borderTop: `2px solid ${theme.palette.error.main}`,
+                            borderTop: `1px solid ${theme.palette.error.main}`,
                           },
                         }}
                       />
@@ -433,8 +424,8 @@ export function TimetableCalendar({
                           right: 6,
                           top: ((dropPreview.topMinutes - bounds.start) / 60) * HOUR_HEIGHT + 2,
                           height: Math.max(28, (dropPreview.heightMinutes / 60) * HOUR_HEIGHT - 4),
-                          borderRadius: 2,
-                          border: '2px dashed',
+                          borderRadius: '4px',
+                          border: '1px dashed',
                           borderColor: 'primary.main',
                           bgcolor: alpha(theme.palette.primary.main, 0.1),
                           color: 'primary.dark',
@@ -446,7 +437,7 @@ export function TimetableCalendar({
                           pointerEvents: 'none',
                         }}
                       >
-                        <Typography variant="caption" fontWeight={800} noWrap>
+                        <Typography variant="caption" fontWeight={600} noWrap>
                           {dropPreview.slot.debut} – {dropPreview.slot.fin}
                         </Typography>
                       </Box>
@@ -458,12 +449,12 @@ export function TimetableCalendar({
                       const accent = statusAccent(session.statut, theme.palette.primary.main);
                       const background =
                         session.statut === 'brouillon'
-                          ? alpha(theme.palette.warning.main, 0.09)
+                          ? alpha(theme.palette.warning.main, 0.06)
                           : session.statut === 'rattrapage'
-                            ? alpha(theme.palette.secondary.main, 0.09)
+                            ? alpha(theme.palette.secondary.main, 0.05)
                             : session.statut === 'annulee'
-                              ? alpha(theme.palette.error.main, 0.08)
-                              : alpha(theme.palette.primary.main, 0.075);
+                              ? alpha(theme.palette.error.main, 0.05)
+                              : alpha(theme.palette.primary.main, 0.04);
                       const laneWidth = 100 / laneCount;
                       const top = ((topMinutes - bounds.start) / 60) * HOUR_HEIGHT + 2;
                       const height = Math.max(30, (heightMinutes / 60) * HOUR_HEIGHT - 4);
@@ -494,18 +485,16 @@ export function TimetableCalendar({
                               session.statut === 'brouillon'
                                 ? alpha(theme.palette.warning.main, 0.34)
                                 : alpha(accent, 0.26),
-                            borderLeft: `4px solid ${accent}`,
-                            borderRadius: 1.75,
+                            borderLeft: `3px solid ${accent}`,
+                            borderRadius: '4px',
                             bgcolor: background,
                             overflow: 'hidden',
                             cursor: draggable ? 'grab' : 'pointer',
                             opacity: active ? 0.35 : session.statut === 'annulee' ? 0.72 : 1,
-                            transition:
-                              'box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease, opacity 180ms ease',
+                            transition: 'border-color 120ms ease, background-color 120ms ease',
                             '&:hover': {
-                              boxShadow: `0 10px 24px ${alpha(accent, 0.16)}`,
-                              transform: 'translateY(-1px)',
-                              borderColor: alpha(accent, 0.44),
+                              borderColor: alpha(accent, 0.5),
+                              backgroundColor: alpha(accent, 0.07),
                             },
                             '&:focus-visible': {
                               outline: `2px solid ${accent}`,
@@ -519,7 +508,7 @@ export function TimetableCalendar({
                               component="span"
                               variant="caption"
                               sx={{
-                                fontWeight: 850,
+                                fontWeight: 700,
                                 color: accent,
                                 fontVariantNumeric: 'tabular-nums',
                                 whiteSpace: 'nowrap',
@@ -530,7 +519,7 @@ export function TimetableCalendar({
                             </Typography>
                             <Box sx={{ flex: 1, minWidth: 0 }} />
                             {draggable && (
-                              <Tooltip title="Glisser pour déplacer ce brouillon" enterDelay={600}>
+                              <Tooltip title={tr('Glisser pour déplacer ce brouillon')} enterDelay={600}>
                                 <DragIndicatorIcon
                                   sx={{ fontSize: 15, color: alpha(accent, 0.7), flexShrink: 0 }}
                                 />
@@ -540,7 +529,7 @@ export function TimetableCalendar({
                           <Typography
                             sx={{
                               mt: compact ? 0 : 0.15,
-                              fontWeight: 800,
+                              fontWeight: 600,
                               fontSize: compact ? 11.5 : 12.5,
                               lineHeight: 1.25,
                               color: 'text.primary',
@@ -600,10 +589,9 @@ export function TimetableCalendar({
             sx={{
               border: '1px solid',
               borderColor: 'divider',
-              borderRadius: 3,
+              borderRadius: '8px',
               bgcolor: 'background.paper',
               overflow: 'hidden',
-              boxShadow: '0 1px 2px rgba(15, 31, 51, 0.04)',
             }}
           >
             <Box
@@ -613,21 +601,20 @@ export function TimetableCalendar({
                 pb: 1,
                 borderBottom: '1px solid',
                 borderColor: 'divider',
-                background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.045)} 0%, transparent 100%)`,
               }}
             >
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.25 }}>
                 <Box>
                   <Typography variant="overline" color="text.secondary" sx={{ display: 'block' }}>
-                    Agenda
+                    {tr('Agenda')}
                   </Typography>
-                  <Typography variant="h3">Ma semaine</Typography>
+                  <Typography variant="h3">{tr('Ma semaine')}</Typography>
                 </Box>
                 <Chip label={`${sessions.length} séance(s)`} size="small" variant="outlined" />
               </Stack>
               <Box
                 role="tablist"
-                aria-label="Choisir un jour"
+                aria-label={tr('Choisir un jour')}
                 sx={{
                   display: 'grid',
                   gridTemplateColumns: `repeat(${Math.max(1, dayMeta.length)}, minmax(0, 1fr))`,
@@ -654,17 +641,14 @@ export function TimetableCalendar({
                         minWidth: 0,
                         py: 0.75,
                         px: 0.25,
-                        borderRadius: 2,
+                        borderRadius: '4px',
                         textAlign: 'center',
                         cursor: 'pointer',
                         border: '1px solid',
                         borderColor: selectedDay ? 'transparent' : 'divider',
                         bgcolor: selectedDay ? 'primary.main' : '#fff',
                         color: selectedDay ? '#fff' : 'text.primary',
-                        boxShadow: selectedDay
-                          ? `0 8px 18px ${alpha(theme.palette.primary.main, 0.22)}`
-                          : 'none',
-                        transition: 'all 160ms ease',
+                        transition: 'background-color 120ms ease',
                         '&:focus-visible': {
                           outline: `2px solid ${theme.palette.secondary.main}`,
                           outlineOffset: 2,
@@ -676,8 +660,8 @@ export function TimetableCalendar({
                         sx={{
                           display: 'block',
                           textTransform: 'uppercase',
-                          fontWeight: 800,
-                          letterSpacing: '.04em',
+                          fontWeight: 700,
+                          letterSpacing: '0.04em',
                           fontSize: 8.5,
                           lineHeight: 1.4,
                           color: selectedDay ? alpha('#fff', 0.8) : 'text.secondary',
@@ -685,7 +669,7 @@ export function TimetableCalendar({
                       >
                         {day.weekday.slice(0, 3)}
                       </Typography>
-                      <Typography sx={{ fontWeight: 800, fontSize: 15, lineHeight: 1.25 }}>
+                      <Typography sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25 }}>
                         {day.dayNumber}
                       </Typography>
                       <Box
@@ -712,7 +696,7 @@ export function TimetableCalendar({
             <Box sx={{ p: 1.5 }}>
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.25 }}>
                 <Typography variant="h3" sx={{ textTransform: 'capitalize' }}>
-                  {mobileDayMeta ? formatLongDate(mobileDay) : ''}
+                  {mobileDayMeta ? formatLongDate(mobileDay, locale) : ''}
                 </Typography>
                 <Chip
                   size="small"
@@ -725,7 +709,7 @@ export function TimetableCalendar({
                 <Box sx={{ py: 4, textAlign: 'center' }}>
                   <CalendarMonthIcon sx={{ fontSize: 34, color: 'text.disabled', mb: 1 }} />
                   <Typography variant="body2" color="text.secondary">
-                    Aucune séance ce jour.
+                    {tr('Aucune séance ce jour.')}
                   </Typography>
                 </Box>
               ) : (
@@ -734,30 +718,29 @@ export function TimetableCalendar({
                     const accent = statusAccent(session.statut, theme.palette.primary.main);
                     const background =
                       session.statut === 'brouillon'
-                        ? alpha(theme.palette.warning.main, 0.08)
+                        ? alpha(theme.palette.warning.main, 0.06)
                         : session.statut === 'rattrapage'
-                          ? alpha(theme.palette.secondary.main, 0.08)
+                          ? alpha(theme.palette.secondary.main, 0.05)
                           : session.statut === 'annulee'
-                            ? alpha(theme.palette.error.main, 0.07)
-                            : alpha(theme.palette.primary.main, 0.06);
+                            ? alpha(theme.palette.error.main, 0.05)
+                            : alpha(theme.palette.primary.main, 0.04);
                     return (
                       <Box
                         key={session.id}
                         role="button"
                         tabIndex={0}
-                        aria-label={buildSessionAriaLabel(session)}
+                        aria-label={buildSessionAriaLabel(session, tr)}
                         onClick={() => openSession(session)}
                         onKeyDown={(event) => handleCardKeyDown(event, session)}
                         sx={{
                           p: 1.4,
-                          borderRadius: 2.5,
+                          borderRadius: '4px',
                           border: '1px solid',
                           borderColor: alpha(accent, 0.22),
-                          borderLeft: `4px solid ${accent}`,
+                          borderLeft: `3px solid ${accent}`,
                           bgcolor: background,
                           cursor: 'pointer',
                           opacity: session.statut === 'annulee' ? 0.75 : 1,
-                          '&:active': { transform: 'scale(0.995)' },
                           '&:focus-visible': { outline: `2px solid ${accent}`, outlineOffset: 2 },
                         }}
                       >
@@ -767,7 +750,7 @@ export function TimetableCalendar({
                               <Typography
                                 variant="caption"
                                 sx={{
-                                  fontWeight: 850,
+                                  fontWeight: 700,
                                   color: accent,
                                   fontVariantNumeric: 'tabular-nums',
                                   fontSize: 11,
@@ -777,7 +760,7 @@ export function TimetableCalendar({
                               </Typography>
                               <StatusChip value={session.statut} />
                             </Stack>
-                            <Typography fontWeight={750} sx={{ mt: 0.4, lineHeight: 1.3 }}>
+                            <Typography fontWeight={600} sx={{ mt: 0.4, lineHeight: 1.3 }}>
                               {session.moduleIntitule}
                             </Typography>
                             <Typography
@@ -799,7 +782,7 @@ export function TimetableCalendar({
                               </Typography>
                             </Stack>
                           </Box>
-                          <Tooltip title="Voir le détail">
+                          <Tooltip title={tr('Voir le détail')}>
                             <VisibilityIcon sx={{ fontSize: 18, color: alpha(accent, 0.7), flexShrink: 0 }} />
                           </Tooltip>
                         </Stack>
@@ -816,16 +799,14 @@ export function TimetableCalendar({
       {canEdit && isDesktop && (
         <Alert severity="info" icon={false} sx={{ mt: 1.5 }} className="no-print">
           <Typography variant="body2">
-            <strong>Glissez-déposez</strong> un brouillon pour le déplacer dans la semaine. Les
-            séances publiées sont verrouillées ; utilisez le rattrapage ou le remplacement.
+            <strong>{tr('Glissez-déposez')}</strong> {tr('un brouillon pour le déplacer dans la semaine. Les séances publiées sont verrouillées ; utilisez le rattrapage ou le remplacement.')}
           </Typography>
         </Alert>
       )}
       {canEdit && !isDesktop && (
         <Alert severity="info" icon={false} sx={{ mt: 1.5 }} className="no-print">
           <Typography variant="body2">
-            Appuyez sur un brouillon pour l’ouvrir et le modifier. La vue agenda remplace la grille
-            pour éviter tout défilement horizontal sur mobile.
+            {tr('Appuyez sur un brouillon pour l’ouvrir et le modifier. La vue agenda remplace la grille pour éviter tout défilement horizontal sur mobile.')}
           </Typography>
         </Alert>
       )}
@@ -841,7 +822,7 @@ export function TimetableCalendar({
                   </Typography>
                   <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
                     <Chip
-                      label={selected.type === 'CM' ? 'CM · Section' : selected.type}
+                      label={selected.type === 'CM' ? tr('CM · Section') : selected.type}
                       size="small"
                       color="secondary"
                       variant="outlined"
@@ -850,7 +831,7 @@ export function TimetableCalendar({
                     {selected.isWeekly && (
                       <Chip
                         icon={<RepeatIcon />}
-                        label="Hebdomadaire"
+                        label={tr('Hebdomadaire')}
                         size="small"
                         color="primary"
                         variant="outlined"
@@ -867,10 +848,10 @@ export function TimetableCalendar({
                   <CalendarMonthIcon fontSize="small" color="primary" />
                   <Box>
                     <Typography variant="caption" color="text.secondary">
-                      Date
+                      {tr('Date')}
                     </Typography>
-                    <Typography fontWeight={650} sx={{ textTransform: 'capitalize' }}>
-                      {formatLongDate(selected.jour)}
+                    <Typography fontWeight={600} sx={{ textTransform: 'capitalize' }}>
+                      {formatLongDate(selected.jour, locale)}
                     </Typography>
                   </Box>
                 </Stack>
@@ -878,9 +859,9 @@ export function TimetableCalendar({
                   <AccessTimeIcon fontSize="small" color="primary" />
                   <Box>
                     <Typography variant="caption" color="text.secondary">
-                      Créneau
+                      {tr('Créneau')}
                     </Typography>
-                    <Typography fontWeight={650}>
+                    <Typography fontWeight={600}>
                       {selected.creneau.debut} – {selected.creneau.fin}
                     </Typography>
                   </Box>
@@ -889,18 +870,18 @@ export function TimetableCalendar({
                   <PersonOutlineIcon fontSize="small" color="primary" />
                   <Box>
                     <Typography variant="caption" color="text.secondary">
-                      Enseignant
+                      {tr('Enseignant')}
                     </Typography>
-                    <Typography fontWeight={650}>{selected.enseignantNom}</Typography>
+                    <Typography fontWeight={600}>{selected.enseignantNom}</Typography>
                   </Box>
                 </Stack>
                 <Stack direction="row" spacing={1.25} alignItems="center">
                   <PlaceOutlinedIcon fontSize="small" color="primary" />
                   <Box>
                     <Typography variant="caption" color="text.secondary">
-                      Salle
+                      {tr('Salle')}
                     </Typography>
-                    <Typography fontWeight={650}>{selected.salleLibelle}</Typography>
+                    <Typography fontWeight={600}>{selected.salleLibelle}</Typography>
                   </Box>
                 </Stack>
                 <Divider />
@@ -910,7 +891,7 @@ export function TimetableCalendar({
               </Stack>
             </DialogContent>
             <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
-              <Button onClick={() => setSelected(null)}>Fermer</Button>
+              <Button onClick={() => setSelected(null)}>{tr('Fermer')}</Button>
               {canEditDraft && onDeleteDraft && (
                 <Button
                   variant="outlined"
@@ -922,7 +903,7 @@ export function TimetableCalendar({
                     onDeleteDraft(session);
                   }}
                 >
-                  Supprimer le brouillon
+                  {tr('Supprimer le brouillon')}
                 </Button>
               )}
               {canEditDraft && (
@@ -935,7 +916,7 @@ export function TimetableCalendar({
                     onEditDraft(session);
                   }}
                 >
-                  Modifier le brouillon
+                  {tr('Modifier le brouillon')}
                 </Button>
               )}
               {canProposeRattrapage && (
@@ -949,7 +930,7 @@ export function TimetableCalendar({
                     onProposeRattrapage(session);
                   }}
                 >
-                  Proposer un rattrapage
+                  {tr('Proposer un rattrapage')}
                 </Button>
               )}
               {canCall && (
@@ -959,7 +940,7 @@ export function TimetableCalendar({
                   variant="contained"
                   onClick={() => setSelected(null)}
                 >
-                  Faire l’appel
+                  {tr('Faire l’appel')}
                 </Button>
               )}
               {(canInspectRoster || canInspectAttendance) && (
@@ -970,7 +951,7 @@ export function TimetableCalendar({
                   startIcon={<VisibilityIcon />}
                   onClick={() => setSelected(null)}
                 >
-                  Consulter
+                  {tr('Consulter')}
                 </Button>
               )}
             </DialogActions>

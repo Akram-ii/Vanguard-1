@@ -23,9 +23,11 @@ import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
 import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
-import { formatLongDate } from '../utils/date';
+import { useI18n } from '../i18n';
 
 export function StudentAbsencesPage() {
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [data, setData] = useState<AbsenceDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +73,7 @@ export function StudentAbsencesPage() {
       });
       setSelected(null);
       setFile(null);
-      setSnackbar({ message: 'Justificatif déposé. Le chef de département doit le valider.', severity: 'success' });
+      setSnackbar({ message: tr('Justificatif déposé. Le chef de département doit le valider.'), severity: 'success' });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dépôt impossible.');
@@ -94,14 +96,12 @@ export function StudentAbsencesPage() {
         <PageHeader
           title="Mes absences"
           subtitle="Taux calculés sur les séances tenues. Un justificatif accepté retire l’absence du taux injustifié."
-          eyebrow="Assiduité · M2"
         />
         <Alert severity="warning" sx={{ mb: 2 }}>
           {error || 'Les données d’assiduité ne sont pas disponibles pour ce compte.'}
         </Alert>
         <Alert severity="info">
-          La page « Mes absences » est réservée aux étudiants. Utilisez « Justificatifs &amp;
-          Assiduité » pour consulter la file de validation de votre périmètre.
+          {tr('La page « Mes absences » est réservée aux étudiants. Utilisez « Justificatifs & Assiduité » pour consulter la file de validation de votre périmètre.')}
         </Alert>
       </>
     );
@@ -112,14 +112,12 @@ export function StudentAbsencesPage() {
       <PageHeader
         title="Mes absences"
         subtitle="Taux calculés sur les séances tenues. Un justificatif accepté retire l’absence du taux injustifié."
-        eyebrow="Assiduité · M2"
       />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {data?.summaries.some((summary) => summary.alerte) && (
         <Alert severity="error" sx={{ mb: 3 }}>
-          Vous dépassez le seuil d’absences injustifiées dans au moins un module. Déposez un
-          justificatif ou contactez votre département.
+          {tr('Vous dépassez le seuil d’absences injustifiées dans au moins un module. Déposez un justificatif ou contactez votre département.')}
         </Alert>
       )}
 
@@ -135,12 +133,11 @@ export function StudentAbsencesPage() {
           <Card>
             <CardContent>
               <ChartHeader
-                eyebrow="Assiduité"
-                title="Taux injustifié vs seuil"
-                subtitle="Le repère sombre indique le seuil d’alerte configuré par module."
+                title={tr('Taux injustifié et seuil')}
+                subtitle={tr('Le repère sombre indique le seuil d’alerte configuré par module.')}
                 action={
                   <Chip
-                    label={`${data?.summaries.filter((summary) => summary.alerte).length || 0} alerte(s)`}
+                    label={`${data?.summaries.filter((summary) => summary.alerte).length || 0} ${tr('alerte(s)')}`}
                     size="small"
                     color={data?.summaries.some((summary) => summary.alerte) ? 'error' : 'success'}
                     variant="outlined"
@@ -162,22 +159,22 @@ export function StudentAbsencesPage() {
           </Card>
           <Card>
             <CardContent>
-              <ChartHeader eyebrow="Absences" title="Répartition globale" subtitle="Justifiées vs injustifiées" />
+              <ChartHeader title={tr('Absences justifiées et injustifiées')} />
               <DonutChart
                 segments={[
                   {
-                    label: 'Justifiées',
+                    label: tr('Justifiées'),
                     value: (data?.summaries || []).reduce((sum, summary) => sum + summary.absencesJustifiees, 0),
                     color: chartPalette.green,
                   },
                   {
-                    label: 'Injustifiées',
+                    label: tr('Injustifiées'),
                     value: (data?.summaries || []).reduce((sum, summary) => sum + summary.absencesInjustifiees, 0),
                     color: chartPalette.red,
                   },
                 ]}
                 centerValue={(data?.summaries || []).reduce((sum, summary) => sum + summary.absences, 0)}
-                centerLabel="absences"
+                centerLabel={tr('absences')}
               />
             </CardContent>
           </Card>
@@ -185,7 +182,7 @@ export function StudentAbsencesPage() {
       )}
 
       <Typography variant="h2" sx={{ mb: 2 }}>
-        Indicateurs par module
+        {tr('Indicateurs par module')}
       </Typography>
       <Box
         sx={{
@@ -202,16 +199,16 @@ export function StudentAbsencesPage() {
                 <Box>
                   <Typography variant="h3">{summary.moduleIntitule}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {summary.moduleId} · seuil {Math.round(summary.seuil * 100)} %
+                    {summary.moduleId} · {tr('seuil')} {Math.round(summary.seuil * 100)} %
                   </Typography>
                 </Box>
-                {summary.alerte ? <Chip label="Seuil dépassé" color="error" size="small" /> : <Chip label="Sous le seuil" color="success" size="small" variant="outlined" />}
+                {summary.alerte ? <Chip label={tr('Seuil dépassé')} color="error" size="small" /> : <Chip label={tr('Sous le seuil')} color="success" size="small" variant="outlined" />}
               </Stack>
-              <Typography sx={{ mt: 2, fontSize: '1.8rem', fontWeight: 800 }}>
+              <Typography sx={{ mt: 2, fontSize: '1.8rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                 {Math.round(summary.tauxInjustifie * 100)} %
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {summary.absencesInjustifiees} absence(s) injustifiée(s) / {summary.seancesTenues} séance(s)
+                {summary.absencesInjustifiees} {tr('absence(s) injustifiée(s)')} / {summary.seancesTenues} {tr('séance(s)')}
               </Typography>
               <LinearProgress
                 variant="determinate"
@@ -220,19 +217,19 @@ export function StudentAbsencesPage() {
                 sx={{ mt: 1.5, height: 8, borderRadius: 4 }}
               />
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                Taux global : {Math.round(summary.taux * 100)} % ({summary.absences} absence(s), dont{' '}
-                {summary.absencesJustifiees} justifiée(s))
+                {tr('Taux global')} : {Math.round(summary.taux * 100)} % ({summary.absences} {tr('absence(s)')}, {tr('dont')}{' '}
+                {summary.absencesJustifiees} {tr('justifiée(s)')})
               </Typography>
             </CardContent>
           </Card>
         ))}
         {data?.summaries.length === 0 && (
-          <Alert severity="info">Aucun module associé à votre profil.</Alert>
+          <Alert severity="info">{tr('Aucun module associé à votre profil.')}</Alert>
         )}
       </Box>
 
       <Typography variant="h2" sx={{ mb: 2 }}>
-        Absences enregistrées
+        {tr('Absences enregistrées')}
       </Typography>
       <Stack spacing={1.5}>
         {(data?.absences || []).map((absence) => (
@@ -246,18 +243,18 @@ export function StudentAbsencesPage() {
                     {absence.justification && <StatusChip value={absence.justification.statut} />}
                   </Stack>
                   <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-                    {absence.session ? `${formatLongDate(absence.session.jour)} · ${absence.session.creneau.debut} – ${absence.session.creneau.fin}` : absence.presence.seanceId}
+                    {absence.session ? `${new Intl.DateTimeFormat(locale, { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).format(new Date(`${absence.session.jour}T12:00:00`))} · ${absence.session.creneau.debut} – ${absence.session.creneau.fin}` : absence.presence.seanceId}
                   </Typography>
                   {absence.justification?.statut === 'refuse' && (
                     <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-                      Motif du refus : {absence.justification.motif || 'non précisé'}
+                      {tr('Motif du refus')} : {absence.justification.motif || tr('non précisé')}
                     </Typography>
                   )}
                 </Box>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                   {absence.justification?.statut === 'en_attente' && (
                     <Typography variant="body2" color="text.secondary">
-                      En attente de validation
+                      {tr('En attente de validation')}
                     </Typography>
                   )}
                   {absence.justification && (
@@ -271,7 +268,7 @@ export function StudentAbsencesPage() {
                         ).catch((err: Error) => setError(err.message))
                       }
                     >
-                      Fichier
+                      {tr('Fichier')}
                     </Button>
                   )}
                   {(!absence.justification || absence.justification.statut === 'refuse') && (
@@ -284,28 +281,28 @@ export function StudentAbsencesPage() {
                         setFile(null);
                       }}
                     >
-                      Déposer un justificatif
+                      {tr('Déposer un justificatif')}
                     </Button>
                   )}
                 </Stack>
               </Stack>
               <Box sx={{ mt: 2 }}>
                 <WorkflowTimeline
-                  title="Workflow W2 — Suivi du justificatif"
+                  title={tr('Workflow W2 — Suivi du justificatif')}
                   steps={[
                     {
-                      label: 'Appel enregistré (non justifiée)',
+                      label: tr('Appel enregistré (non justifiée)'),
                       status: 'done',
                       timestamp: absence.presence.horodatage,
                     },
                     {
-                      label: 'Dépôt du justificatif étudiant',
+                      label: tr('Dépôt du justificatif étudiant'),
                       status: absence.justification ? 'done' : 'current',
                       timestamp: absence.justification?.submittedAt,
                       detail: absence.justification?.fichierNom,
                     },
                     {
-                      label: 'Décision N1 & recalcul du taux',
+                      label: tr('Décision N1 & recalcul du taux'),
                       status:
                         absence.justification?.statut === 'accepte'
                           ? 'done'
@@ -324,27 +321,25 @@ export function StudentAbsencesPage() {
           </Card>
         ))}
         {data?.absences.length === 0 && (
-          <Alert severity="success">Aucune absence enregistrée pour le moment.</Alert>
+          <Alert severity="success">{tr('Aucune absence enregistrée pour le moment.')}</Alert>
         )}
       </Stack>
 
       <Alert severity="info" sx={{ mt: 4 }}>
-        Le justificatif est stocké dans un bucket Supabase Storage privé, jamais dans un dossier
-        public. Il est téléchargeable uniquement par vous, l’enseignant, le chef de département, le
-        doyen ou le rectorat selon leur périmètre.
+        {tr('Le justificatif est stocké dans un bucket Supabase Storage privé, jamais dans un dossier public. Il est téléchargeable uniquement par vous, l’enseignant, le chef de département, le doyen ou le rectorat selon leur périmètre.')}
       </Alert>
 
       <Dialog open={Boolean(selected)} onClose={() => setSelected(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Déposer un justificatif</DialogTitle>
+        <DialogTitle>{tr('Déposer un justificatif')}</DialogTitle>
         <DialogContent>
           <Stack component="form" spacing={2} onSubmit={submit} sx={{ mt: 1 }}>
             {selected?.session && (
               <Alert severity="info">
-                {selected.session.moduleIntitule} · {formatLongDate(selected.session.jour)}
+                {selected.session.moduleIntitule} · {formatLongDate(selected.session.jour, locale)}
               </Alert>
             )}
             <Button variant="outlined" component="label" startIcon={<UploadFileIcon />}>
-              {file ? file.name : 'Choisir un PDF, JPG ou PNG (10 Mo max.)'}
+              {file ? file.name : tr('Choisir un PDF, JPG ou PNG (10 Mo max.)')}
               <input
                 hidden
                 type="file"
@@ -353,15 +348,15 @@ export function StudentAbsencesPage() {
               />
             </Button>
             <Typography variant="caption" color="text.secondary">
-              Aucun nom n’est saisi : l’identité est celle du compte Supabase connecté.
+              {tr('Aucun nom n’est saisi : l’identité est celle du compte Supabase connecté.')}
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setSelected(null)} disabled={submitting}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button type="submit" variant="contained" disabled={!file || submitting}>
-                {submitting ? 'Dépôt…' : 'Déposer'}
+                {submitting ? tr('Dépôt…') : tr('Déposer')}
               </Button>
             </DialogActions>
           </Stack>

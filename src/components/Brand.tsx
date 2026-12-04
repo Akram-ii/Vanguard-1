@@ -2,20 +2,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { brand } from '../theme';
-
-export function BrandBar({ height = 4 }: { height?: number }) {
-  return (
-    <Box
-      aria-hidden
-      sx={{
-        height,
-        width: '100%',
-        backgroundColor: brand.navy,
-      }}
-    />
-  );
-}
+import { brand, fonts } from '../theme';
 
 export function BrandLogo({
   size = 50,
@@ -32,15 +19,12 @@ export function BrandLogo({
         sx={{
           width: size,
           height: size,
-          borderRadius: 2.5,
+          borderRadius: '6px',
           backgroundColor: '#ffffff',
-          border: `1px solid ${inverted ? alpha('#ffffff', 0.14) : brand.border}`,
-          boxShadow: inverted
-            ? '0 8px 22px rgba(0, 0, 0, 0.28)'
-            : `0 4px 14px ${alpha(brand.navy, 0.1)}`,
+          border: `1px solid ${inverted ? alpha('#ffffff', 0.16) : brand.border}`,
           display: 'grid',
           placeItems: 'center',
-          p: 0.65,
+          p: 0.55,
           flexShrink: 0,
         }}
       >
@@ -55,11 +39,11 @@ export function BrandLogo({
         <Box sx={{ minWidth: 0 }}>
           <Typography
             sx={{
-              fontFamily: '"Sora", "Inter", sans-serif',
-              fontWeight: 800,
-              fontSize: '0.98rem',
-              letterSpacing: '-0.03em',
-              lineHeight: 1.15,
+              fontFamily: fonts.display,
+              fontWeight: 600,
+              fontSize: '1.02rem',
+              letterSpacing: '-0.01em',
+              lineHeight: 1.2,
               color: inverted ? '#ffffff' : brand.navy,
             }}
             noWrap
@@ -70,9 +54,9 @@ export function BrandLogo({
             variant="caption"
             sx={{
               display: 'block',
-              fontWeight: 650,
-              letterSpacing: '0.04em',
-              color: inverted ? alpha('#ffffff', 0.68) : brand.textSecondary,
+              fontWeight: 500,
+              letterSpacing: '0.05em',
+              color: inverted ? alpha('#ffffff', 0.6) : brand.textSecondary,
             }}
             noWrap
           >

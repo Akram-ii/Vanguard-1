@@ -33,6 +33,7 @@ import { brand } from '../theme';
 import { usePresences } from '../hooks/usePresences';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
+import { useI18n } from '../i18n';
 
 interface RosterResponse {
   session: Session;
@@ -52,6 +53,8 @@ interface QrData {
 export function AttendancePage() {
   const { id } = useParams<{ id: string }>();
   const { role, user } = useAuth();
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [roster, setRoster] = useState<RosterResponse | null>(null);
   const [statuses, setStatuses] = useState<Record<string, PresenceStatus>>({});
   const [loading, setLoading] = useState(true);
@@ -88,11 +91,11 @@ export function AttendancePage() {
         setStatuses(next);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible de charger la liste d’appel.');
+      setError(err instanceof Error ? err.message : tr('Impossible de charger la liste d’appel.'));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [id]);
+  }, [id, tr]);
 
   useEffect(() => {
     void load(false);
@@ -123,10 +126,19 @@ export function AttendancePage() {
     },
     Boolean(id),
   );
-  const savedAbsences = presences.filter((presence) => presence.statut === 'absent').length;
+  const rosterStudentIds = useMemo(
+    () => new Set((roster?.students || []).map((student) => student.id)),
+    [roster],
+  );
+  const savedAbsences = presences.filter(
+    (presence) => presence.statut === 'absent' && rosterStudentIds.has(presence.etudiantId),
+  ).length;
   const canRecord = role === 'A2' && roster?.session.enseignantId === user?.uid;
   const pendingScans = presences.filter(
-    (presence) => presence.mode === 'qr' && presence.validation === 'en_attente',
+    (presence) =>
+      presence.mode === 'qr' &&
+      presence.validation === 'en_attente' &&
+      rosterStudentIds.has(presence.etudiantId),
   );
 
   const loadQr = useCallback(async () => {
@@ -136,11 +148,11 @@ export function AttendancePage() {
     try {
       setQr(await apiFetch<QrData>(`/sessions/${id}/qr/token`));
     } catch (err) {
-      setQrError(err instanceof Error ? err.message : 'QR indisponible.');
+      setQrError(err instanceof Error ? err.message : tr('QR indisponible.'));
     } finally {
       setQrLoading(false);
     }
-  }, [id]);
+  }, [id, tr]);
 
   useEffect(() => {
     if (!qrOpen) return;
@@ -156,8 +168,12 @@ export function AttendancePage() {
     return roster.students.filter((student) => student.nom.toLowerCase().includes(needle));
   }, [roster, search]);
 
-  const localAbsences = Object.values(statuses).filter((status) => status === 'absent').length;
-  const localPresents = Object.values(statuses).filter((status) => status === 'present').length;
+  const localAbsences = Object.entries(statuses).filter(
+    ([id, status]) => rosterStudentIds.has(id) && status === 'absent',
+  ).length;
+  const localPresents = Object.entries(statuses).filter(
+    ([id, status]) => rosterStudentIds.has(id) && status === 'present',
+  ).length;
 
   async function save() {
     if (!id || !roster) return;
@@ -173,10 +189,10 @@ export function AttendancePage() {
           })),
         }),
       });
-      setSnackbar({ message: 'Appel enregistré. Vous pouvez encore corriger avant clôture.', severity: 'success' });
+      setSnackbar({ message: tr('Appel enregistré. Vous pouvez encore corriger avant clôture.'), severity: 'success' });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Enregistrement impossible.');
+      setError(err instanceof Error ? err.message : tr('Enregistrement impossible.'));
     } finally {
       setSaving(false);
     }
@@ -185,10 +201,10 @@ export function AttendancePage() {
   async function close() {
     if (!roster || !id) return;
     if (pendingScans.length > 0) {
-      setError('Validez ou refusez les scans QR en attente avant de clôturer l’appel.');
+      setError(tr('Validez ou refusez les scans QR en attente avant de clôturer l’appel.'));
       return;
     }
-    if (!window.confirm('Clôturer l’appel ? Les étudiants non pointés seront marqués absents et les seuils seront recalculés.')) {
+    if (!window.confirm(tr('Clôturer l’appel ? Les étudiants non pointés seront marqués absents et les seuils seront recalculés.'))) {
       return;
     }
     setClosing(true);
@@ -196,12 +212,12 @@ export function AttendancePage() {
     try {
       const result = await apiFetch<{ absent: number }>(`/sessions/${id}/close`, { method: 'POST' });
       setSnackbar({
-        message: `Appel clôturé. ${result.absent} absence(s) enregistrée(s) et seuils vérifiés.`,
+        message: `${tr('Appel clôturé')} : ${result.absent} ${tr('absence(s) enregistrée(s) et seuils vérifiés')}.`,
         severity: 'success',
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Clôture impossible.');
+      setError(err instanceof Error ? err.message : tr('Clôture impossible.'));
     } finally {
       setClosing(false);
     }
@@ -217,12 +233,12 @@ export function AttendancePage() {
         body: JSON.stringify({ etudiantId, decision }),
       });
       setSnackbar({
-        message: decision === 'validee' ? 'Présence QR validée.' : 'Présence QR refusée.',
+        message: tr(decision === 'validee' ? 'Présence QR validée.' : 'Présence QR refusée.'),
         severity: decision === 'validee' ? 'success' : 'warning',
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Validation impossible.');
+      setError(err instanceof Error ? err.message : tr('Validation impossible.'));
     } finally {
       setValidatingId(null);
     }
@@ -232,9 +248,9 @@ export function AttendancePage() {
     if (!qr?.scanUrl) return;
     try {
       await navigator.clipboard.writeText(qr.scanUrl);
-      setSnackbar({ message: 'Lien de scan copié.', severity: 'success' });
+      setSnackbar({ message: tr('Lien de scan copié.'), severity: 'success' });
     } catch {
-      setSnackbar({ message: 'Copie impossible : sélectionnez le lien manuellement.', severity: 'warning' });
+      setSnackbar({ message: tr('Copie impossible : sélectionnez le lien manuellement.'), severity: 'warning' });
     }
   }
 
@@ -247,7 +263,7 @@ export function AttendancePage() {
   }
 
   if (!roster) {
-    return <Alert severity="error">{error || 'Séance introuvable.'}</Alert>;
+    return <Alert severity="error">{tr(error || 'Séance introuvable.')}</Alert>;
   }
 
   const session = roster.session;
@@ -256,11 +272,10 @@ export function AttendancePage() {
     <>
       <PageHeader
         title="Liste d’appel"
-        subtitle={`${session.moduleIntitule} · ${session.groupeLibelle} · ${formatLongDate(session.jour)}`}
-        eyebrow="Présences · M2"
+        subtitle={`${session.moduleIntitule} · ${roster.group.libelle} · ${formatLongDate(session.jour, locale)}`}
         actions={
           <Button component={RouterLink} to="/emploi-du-temps" startIcon={<ArrowBackIcon />}>
-            Retour à l’EDT
+            {tr('Retour à l’EDT')}
           </Button>
         }
       />
@@ -272,21 +287,21 @@ export function AttendancePage() {
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h3">{session.moduleIntitule}</Typography>
                 <StatusChip value={session.statut} />
-                <Chip label={session.type} size="small" color="secondary" variant="outlined" />
+                <Chip label={session.type} size="small" variant="outlined" />
               </Stack>
               <Typography color="text.secondary" sx={{ mt: 0.5 }}>
                 {session.enseignantNom} · {session.salleLibelle} · {session.creneau.debut} – {session.creneau.fin}
               </Typography>
             </Box>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Chip label={`${localPresents} présent(s)`} color="success" variant="outlined" />
-              <Chip label={`${localAbsences} absent(s)`} color="error" variant="outlined" />
-              <Chip label={`${savedAbsences} absence(s) enregistrée(s)`} variant="outlined" />
+              <Chip label={`${localPresents} ${tr('présent(s)')}`} color="success" variant="outlined" />
+              <Chip label={`${localAbsences} ${tr('absent(s)')}`} color="error" variant="outlined" />
+              <Chip label={`${savedAbsences} ${tr('absence(s) enregistrée(s)')}`} variant="outlined" />
             </Stack>
           </Stack>
           {session.appelClosAt && (
             <Alert severity="success" icon={<LockIcon />} sx={{ mt: 2 }}>
-              Appel clôturé le {new Date(session.appelClosAt).toLocaleString('fr-FR')}. Les seuils ont été vérifiés.
+              {tr('Appel clôturé le')} {new Date(session.appelClosAt).toLocaleString(locale)}. {tr('Les seuils ont été vérifiés.')}
             </Alert>
           )}
         </CardContent>
@@ -294,7 +309,7 @@ export function AttendancePage() {
 
       {!canRecord && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Vous consultez cette liste en lecture seule. Seul l’enseignant titulaire peut modifier l’appel.
+          {tr('Vous consultez cette liste en lecture seule. Seul l’enseignant titulaire peut modifier l’appel.')}
         </Alert>
       )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -305,7 +320,7 @@ export function AttendancePage() {
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" sx={{ mb: 2 }}>
               <TextField
                 size="small"
-                label="Rechercher un étudiant"
+                label={tr('Rechercher un étudiant')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 fullWidth
@@ -320,7 +335,7 @@ export function AttendancePage() {
                   }}
                   disabled={!canRecord || Boolean(session.appelClosAt)}
                 >
-                  Tous présents
+                  {tr('Tous présents')}
                 </Button>
               </Stack>
             </Stack>
@@ -351,16 +366,16 @@ export function AttendancePage() {
                     }}
                   >
                     <ToggleButton value="present" color="success" disabled={!canRecord || Boolean(session.appelClosAt)}>
-                      Présent
+                      {tr('Présent')}
                     </ToggleButton>
                     <ToggleButton value="absent" color="error" disabled={!canRecord || Boolean(session.appelClosAt)}>
-                      Absent
+                      {tr('Absent')}
                     </ToggleButton>
                   </ToggleButtonGroup>
                 </Stack>
               ))}
               {filtered.length === 0 && (
-                <Typography color="text.secondary">Aucun étudiant ne correspond à la recherche.</Typography>
+                <Typography color="text.secondary">{tr('Aucun étudiant ne correspond à la recherche.')}</Typography>
               )}
             </Stack>
 
@@ -371,7 +386,7 @@ export function AttendancePage() {
                 onClick={() => void save()}
                 disabled={!canRecord || saving || closing || Boolean(session.appelClosAt)}
               >
-                {saving ? 'Enregistrement…' : 'Enregistrer l’appel'}
+                {saving ? tr('Enregistrement…') : tr('Enregistrer l’appel')}
               </Button>
               <Button
                 variant="outlined"
@@ -379,7 +394,7 @@ export function AttendancePage() {
                 onClick={() => void close()}
                 disabled={!canRecord || saving || closing || Boolean(session.appelClosAt)}
               >
-                {closing ? 'Clôture…' : 'Clôturer et marquer les non pointés absents'}
+                {closing ? tr('Clôture…') : tr('Clôturer et marquer les non pointés absents')}
               </Button>
             </Stack>
           </CardContent>
@@ -389,38 +404,37 @@ export function AttendancePage() {
           <Card>
             <CardContent>
               <ChartHeader
-                eyebrow="Séance en cours"
-                title="Participation"
+                title={tr('Participation')}
                 subtitle={`${localPresents} présent(s) · ${localAbsences} absent(s)`}
               />
               <DonutChart
                 segments={[
-                  { label: 'Présents', value: localPresents, color: brand.green },
-                  { label: 'Absents', value: localAbsences, color: brand.red },
+                  { label: tr('Présents'), value: localPresents, color: brand.green },
+                  { label: tr('Absents'), value: localAbsences, color: brand.red },
                 ]}
                 size={138}
                 thickness={15}
                 centerValue={localPresents + localAbsences}
-                centerLabel="étudiants"
+                centerLabel={tr('étudiants')}
               />
             </CardContent>
           </Card>
           {pendingScans.length > 0 && (
-            <Card sx={{ borderColor: 'warning.main', borderWidth: 2 }}>
+            <Card sx={{ borderColor: 'warning.main' }}>
               <CardContent>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                   <TaskAltIcon color="warning" />
-                  <Typography variant="h3">Scans QR à valider ({pendingScans.length})</Typography>
+                  <Typography variant="h3">{tr('Scans QR à valider')} ({pendingScans.length})</Typography>
                 </Stack>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  L’enseignant valide chaque demande. La clôture est bloquée tant qu’il en reste.
+                  {tr('L’enseignant valide chaque demande. La clôture est bloquée tant qu’il en reste.')}
                 </Typography>
                 <Stack spacing={1.5}>
                   {pendingScans.map((presence) => (
                     <Box key={presence.id} sx={{ p: 1.25, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
                       <Typography fontWeight={700}>{presence.etudiantNom}</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        Scan à {new Date(presence.horodatage).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                        {tr('Scan à')} {new Date(presence.horodatage).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                       </Typography>
                       <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                         <Button
@@ -430,7 +444,7 @@ export function AttendancePage() {
                           onClick={() => void validateScan(presence.etudiantId, 'validee')}
                           disabled={validatingId === presence.etudiantId}
                         >
-                          Valider
+                          {tr('Valider')}
                         </Button>
                         <Button
                           size="small"
@@ -439,7 +453,7 @@ export function AttendancePage() {
                           onClick={() => void validateScan(presence.etudiantId, 'refusee')}
                           disabled={validatingId === presence.etudiantId}
                         >
-                          Refuser
+                          {tr('Refuser')}
                         </Button>
                       </Stack>
                     </Box>
@@ -452,12 +466,10 @@ export function AttendancePage() {
             <CardContent>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                 <QrCode2Icon color="primary" />
-                <Typography variant="h3">Appel QR</Typography>
+                <Typography variant="h3">{tr('Appel QR')}</Typography>
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                Le QR tourne toutes les 90 secondes. L’étudiant scanne avec son propre compte,
-                puis vous validez sa demande. Le contrôle de la fenêtre horaire est activable
-                côté serveur avec <code>QR_ENFORCE_WINDOW=true</code>.
+                {tr('Le QR tourne toutes les 90 secondes. L’étudiant scanne avec son propre compte, puis vous validez sa demande. Seuls les étudiants inscrits au groupe de cette séance peuvent envoyer une demande. Le contrôle de la fenêtre horaire est activable côté serveur avec')} <code>QR_ENFORCE_WINDOW=true</code>.
               </Typography>
               <Button
                 variant="outlined"
@@ -472,17 +484,16 @@ export function AttendancePage() {
                   !canRecord || session.statut === 'annulee' || Boolean(session.appelClosAt)
                 }
               >
-                Afficher le QR de la séance
+                {tr('Afficher le QR de la séance')}
               </Button>
               {session.statut === 'annulee' && (
                 <Alert severity="warning" sx={{ mt: 1 }}>
-                  Cette séance est annulée. Affiche le QR depuis la séance de rattrapage
-                  correspondante dans l’emploi du temps.
+                  {tr('Cette séance est annulée. Affichez le QR depuis la séance de rattrapage correspondante dans l’emploi du temps.')}
                 </Alert>
               )}
               {!canRecord && session.statut !== 'annulee' && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                  Lecture seule : seul l’enseignant titulaire peut ouvrir le QR.
+                  {tr('Lecture seule : seul l’enseignant titulaire peut ouvrir le QR.')}
                 </Typography>
               )}
             </CardContent>
@@ -490,23 +501,26 @@ export function AttendancePage() {
           <Card>
             <CardContent>
               <Typography variant="h3" gutterBottom>
-                Règles appliquées
+                {tr('Règles appliquées')}
               </Typography>
               <Stack component="ul" spacing={1} sx={{ pl: 2, m: 0 }}>
                 <Typography component="li" variant="body2">
-                  Identité dérivée du jeton Supabase, jamais d’un nom saisi.
+                  {tr('Identité dérivée du jeton Supabase, jamais d’un nom saisi.')}
                 </Typography>
                 <Typography component="li" variant="body2">
-                  Un document de présence déterministe par séance et par étudiant.
+                  {tr('Un document de présence déterministe par séance et par étudiant.')}
                 </Typography>
                 <Typography component="li" variant="body2">
-                  Scan QR = demande en attente, puis validation enseignant obligatoire.
+                  {tr('Un scan est refusé si l’étudiant n’appartient pas exactement au groupe de la séance, y compris pour un CM.')}
                 </Typography>
                 <Typography component="li" variant="body2">
-                  Les non pointés deviennent absents à la clôture.
+                  {tr('Scan QR = demande en attente, puis validation enseignant obligatoire.')}
                 </Typography>
                 <Typography component="li" variant="body2">
-                  Le taux d’absence injustifiée déclenche l’alerte de seuil.
+                  {tr('Les non pointés deviennent absents à la clôture.')}
+                </Typography>
+                <Typography component="li" variant="body2">
+                  {tr('Le taux d’absence injustifiée déclenche l’alerte de seuil.')}
                 </Typography>
               </Stack>
             </CardContent>
@@ -515,7 +529,7 @@ export function AttendancePage() {
       </Box>
 
       <Dialog open={qrOpen} onClose={() => setQrOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>QR de présence — {session.moduleIntitule}</DialogTitle>
+        <DialogTitle>{tr('QR de présence')} — {session.moduleIntitule}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }} alignItems="stretch">
             {qrLoading && !qr && (
@@ -529,47 +543,41 @@ export function AttendancePage() {
                 <Box
                   component="img"
                   src={qr.dataUrl}
-                  alt="QR code de présence de la séance"
+                  alt={tr('QR code de présence de la séance')}
                   sx={{ width: '100%', maxWidth: 340, mx: 'auto', display: 'block', borderRadius: 2 }}
                 />
                 <Alert severity="info">
-                  Les étudiants scannent ce QR avec leur propre compte. La présence n’est
-                  comptée qu’après votre validation ci-contre. Le jeton est renouvelé
-                  automatiquement et expire à {new Date(qr.expiresAt).toLocaleTimeString('fr-FR')}.
+                  {tr('Les étudiants scannent ce QR avec leur propre compte. La présence n’est comptée qu’après votre validation ci-contre. Le jeton est renouvelé automatiquement et expire à')} {new Date(qr.expiresAt).toLocaleTimeString(locale)}.
                 </Alert>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                   <TextField
                     size="small"
-                    label="Lien de scan (démo / téléphone)"
+                    label={tr('Lien de scan (démo / téléphone)')}
                     value={qr.scanUrl}
                     fullWidth
                     InputProps={{ readOnly: true }}
                   />
                   <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => void copyScanUrl()}>
-                    Copier
+                    {tr('Copier')}
                   </Button>
                 </Stack>
                 <Typography variant="caption" color="text.secondary">
-                  Le lien de scan utilise automatiquement l’adresse IPv4 locale du serveur
-                  (téléphone sur le même réseau Wi-Fi). En cas de plusieurs cartes réseau,
-                  forcez l’adresse avec <code>APP_PUBLIC_URL</code>.
+                  {tr('Le lien de scan utilise automatiquement l’adresse IPv4 locale du serveur (téléphone sur le même réseau Wi-Fi). En cas de plusieurs cartes réseau, forcez l’adresse avec')} <code>APP_PUBLIC_URL</code>.
                 </Typography>
               </>
             )}
             <Alert severity="warning">
-              Un scan partagé ne suffit pas : chaque demande reste en attente et doit être
-              validée ou refusée par l’enseignant. La clôture est bloquée tant qu’il reste
-              des demandes.
+              {tr('Un scan partagé ne suffit pas : chaque demande reste en attente et doit être validée ou refusée par l’enseignant. La clôture est bloquée tant qu’il reste des demandes.')}
             </Alert>
           </Stack>
         </DialogContent>
         <DialogActions>
           {qrError && (
             <Button onClick={() => void loadQr()} disabled={qrLoading}>
-              Réessayer
+              {tr('Réessayer')}
             </Button>
           )}
-          <Button onClick={() => setQrOpen(false)}>Fermer</Button>
+          <Button onClick={() => setQrOpen(false)}>{tr('Fermer')}</Button>
         </DialogActions>
       </Dialog>
 

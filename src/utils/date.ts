@@ -46,8 +46,8 @@ export function parseIso(value: string): Date {
   return new Date(`${value}T12:00:00`);
 }
 
-export function formatLongDate(value: string): string {
-  return new Intl.DateTimeFormat('fr-FR', {
+export function formatLongDate(value: string, locale = 'fr-FR'): string {
+  return new Intl.DateTimeFormat(locale, {
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -55,16 +55,16 @@ export function formatLongDate(value: string): string {
   }).format(parseIso(value));
 }
 
-export function formatShortDate(value: string): string {
-  return new Intl.DateTimeFormat('fr-FR', {
+export function formatShortDate(value: string, locale = 'fr-FR'): string {
+  return new Intl.DateTimeFormat(locale, {
     weekday: 'short',
     day: '2-digit',
     month: 'short',
   }).format(parseIso(value));
 }
 
-export function formatMonth(value: string): string {
-  return new Intl.DateTimeFormat('fr-FR', {
+export function formatMonth(value: string, locale = 'fr-FR'): string {
+  return new Intl.DateTimeFormat(locale, {
     month: 'long',
     year: 'numeric',
   }).format(parseIso(value));
@@ -75,14 +75,14 @@ export function isInRange(value: string, start: Date, end: Date): boolean {
   return date >= start.getTime() && date <= end.getTime();
 }
 
-export function weekLabel(start: Date): string {
+export function weekLabel(start: Date, locale = 'fr-FR'): string {
   const end = addDays(start, 4);
-  return `${new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' }).format(start)} — ${new Intl.DateTimeFormat(
-    'fr-FR',
+  return `${new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short' }).format(start)} — ${new Intl.DateTimeFormat(
+    locale,
     { day: '2-digit', month: 'short', year: 'numeric' },
   ).format(end)}`;
 }
 
-export function weekdayName(value: string): string {
-  return new Intl.DateTimeFormat('fr-FR', { weekday: 'long' }).format(parseIso(value));
+export function weekdayName(value: string, locale = 'fr-FR'): string {
+  return new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(parseIso(value));
 }

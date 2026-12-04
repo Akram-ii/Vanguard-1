@@ -22,7 +22,6 @@ import { canManageDepartment } from '../rbac.js';
 import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
-import { getSectionGroupIdsForGroup } from './sessions.js';
 
 async function getModuleOrNull(moduleId: string): Promise<Module | null> {
   const { data } = await supabase
@@ -67,14 +66,13 @@ export async function computeRateSummary(
     };
   }
 
-  const sectionGroupIds = await getSectionGroupIdsForGroup(resolvedGroup);
   const [{ data: sessionsRows }, { data: presencesRows }, { data: justificationsRows }] =
     await Promise.all([
       supabase
         .from('seances')
         .select('*')
         .eq('module_id', moduleId)
-        .in('groupe_id', sectionGroupIds),
+        .eq('groupe_id', resolvedGroup),
       supabase
         .from('presences')
         .select('*')
@@ -93,7 +91,7 @@ export async function computeRateSummary(
       .map(mapSession)
       .filter(
         (session) =>
-          (session.type === 'CM' || session.groupeId === resolvedGroup) &&
+          session.groupeId === resolvedGroup &&
           (session.statut === 'publiee' || session.statut === 'rattrapage') &&
           (sessionEnd(session) <= now || Boolean(session.appelClosAt)),
       )
@@ -323,8 +321,7 @@ export async function getGroupAttendanceReport(
     if (!mod) throw new HttpError(404, 'Module introuvable.');
   }
 
-  const sectionGroupIds = await getSectionGroupIdsForGroup(groupId);
-  let sessionQuery = supabase.from('seances').select('*').in('groupe_id', sectionGroupIds);
+  let sessionQuery = supabase.from('seances').select('*').eq('groupe_id', groupId);
   let justQuery = supabase.from('justificatifs').select('*').eq('statut', 'accepte');
 
   if (moduleId) {
@@ -342,7 +339,7 @@ export async function getGroupAttendanceReport(
     .map(mapSession)
     .filter(
       (s) =>
-        (s.type === 'CM' || s.groupeId === groupId) &&
+        s.groupeId === groupId &&
         (s.statut === 'publiee' || s.statut === 'rattrapage') &&
         (sessionEnd(s) <= now || Boolean(s.appelClosAt)),
     );

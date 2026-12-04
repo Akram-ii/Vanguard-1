@@ -13,16 +13,27 @@ import { useNavigate } from 'react-router-dom';
 import type { Notification } from '../../shared/types';
 import { useNotifications } from '../hooks/useNotifications';
 import { apiFetch } from '../api';
+import { useI18n } from '../i18n';
 
-function timeAgo(value: string): string {
+function timeAgo(value: string, lang: 'fr' | 'en' | 'ar'): string {
   const date = new Date(value);
   const diff = Math.max(0, Date.now() - date.getTime());
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'à l’instant';
-  if (minutes < 60) return `il y a ${minutes} min`;
+  if (minutes < 1) return lang === 'fr' ? 'à l’instant' : lang === 'en' ? 'just now' : 'الآن';
+  if (minutes < 60) {
+    if (lang === 'en') return `${minutes} min ago`;
+    if (lang === 'ar') return `قبل ${minutes} د`;
+    return `il y a ${minutes} min`;
+  }
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `il y a ${hours} h`;
+  if (hours < 24) {
+    if (lang === 'en') return `${hours} hr ago`;
+    if (lang === 'ar') return `قبل ${hours} س`;
+    return `il y a ${hours} h`;
+  }
   const days = Math.floor(hours / 24);
+  if (lang === 'en') return `${days} day${days === 1 ? '' : 's'} ago`;
+  if (lang === 'ar') return `قبل ${days} يوم`;
   return `il y a ${days} j`;
 }
 
@@ -30,6 +41,7 @@ export function NotificationBell() {
   const { notifications, unread } = useNotifications();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
+  const { lang, tr } = useI18n();
 
   async function openNotification(notification: Notification) {
     setAnchorEl(null);
@@ -47,7 +59,7 @@ export function NotificationBell() {
     <>
       <IconButton
         color="inherit"
-        aria-label={`Notifications${unread ? `, ${unread} non lues` : ''}`}
+        aria-label={`${tr('Notifications')}${unread ? `, ${unread} ${tr('non lues')}` : ''}`}
         onClick={(event) => setAnchorEl(event.currentTarget)}
       >
         <Badge badgeContent={unread} color="error">
@@ -61,13 +73,13 @@ export function NotificationBell() {
         PaperProps={{ sx: { width: 360, maxWidth: 'calc(100vw - 32px)' } }}
       >
         <Box sx={{ px: 2, py: 1.5 }}>
-          <Typography variant="h3">Notifications</Typography>
+          <Typography variant="h3">{tr('Notifications')}</Typography>
         </Box>
         <Divider />
         {notifications.length === 0 ? (
           <Box sx={{ p: 2 }}>
             <Typography color="text.secondary" variant="body2">
-              Aucune notification.
+              {tr('Aucune notification.')}
             </Typography>
           </Box>
         ) : (
@@ -80,7 +92,7 @@ export function NotificationBell() {
               >
                 <ListItemText
                   primary={notification.titre}
-                  secondary={`${notification.message} · ${timeAgo(notification.createdAt)}`}
+                  secondary={`${notification.message} · ${timeAgo(notification.createdAt, lang)}`}
                   primaryTypographyProps={{ fontWeight: notification.readAt ? 500 : 700 }}
                   secondaryTypographyProps={{ sx: { mt: 0.5 } }}
                 />

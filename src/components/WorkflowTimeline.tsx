@@ -6,6 +6,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
 import RadioButtonCheckedIcon from '@mui/icons-material/RadioButtonChecked';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import { useI18n } from '../i18n';
 
 export interface TimelineStep {
   label: string;
@@ -34,19 +35,21 @@ export function WorkflowTimeline({
   title?: string;
   steps: TimelineStep[];
 }) {
+  const { tr } = useI18n();
+
   return (
     <Box
       sx={{
-        p: 1.5,
-        borderRadius: 2,
-        bgcolor: 'background.default',
+        p: 1.25,
+        borderRadius: '4px',
+        bgcolor: '#FCFCFD',
         border: '1px solid',
         borderColor: 'divider',
       }}
     >
       {title && (
-        <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-          {title}
+        <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+          {tr(title)}
         </Typography>
       )}
       <Box
@@ -81,11 +84,11 @@ export function WorkflowTimeline({
               </Box>
               <Box sx={{ minWidth: 0 }}>
                 <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Typography variant="body2" fontWeight={step.status === 'upcoming' ? 500 : 700}>
-                    {index + 1}. {step.label}
+                  <Typography variant="body2" fontWeight={step.status === 'upcoming' ? 400 : 600}>
+                    {index + 1}. {tr(step.label)}
                   </Typography>
                   {step.status === 'current' && (
-                    <Chip label="En cours" size="small" color="warning" variant="outlined" sx={{ height: 20 }} />
+                    <Chip label={tr('En cours')} size="small" color="warning" variant="outlined" sx={{ height: 20 }} />
                   )}
                 </Stack>
                 {ts && (
@@ -95,7 +98,7 @@ export function WorkflowTimeline({
                 )}
                 {step.detail && (
                   <Typography variant="caption" color="text.secondary" display="block">
-                    {step.detail}
+                    {tr(step.detail)}
                   </Typography>
                 )}
               </Box>

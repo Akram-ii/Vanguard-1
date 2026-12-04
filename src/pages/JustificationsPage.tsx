@@ -46,6 +46,7 @@ import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../co
 import { brand } from '../theme';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
+import { useI18n } from '../i18n';
 
 interface Catalog {
   modules: Module[];
@@ -54,6 +55,8 @@ interface Catalog {
 
 export function JustificationsPage() {
   const { role } = useAuth();
+  const { lang, tr } = useI18n();
+  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [tab, setTab] = useState(0);
   const [items, setItems] = useState<Justification[]>([]);
   const [catalog, setCatalog] = useState<Catalog>({ modules: [], groups: [] });
@@ -104,11 +107,11 @@ export function JustificationsPage() {
       setCandidates(excl.candidates);
       setCases(excl.cases);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible de charger les données.');
+      setError(err instanceof Error ? err.message : tr('Impossible de charger les données.'));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [tr]);
 
   useEffect(() => {
     void loadAll(false);
@@ -135,7 +138,7 @@ export function JustificationsPage() {
     } finally {
       setReportLoading(false);
     }
-  }, [reportGroupId, reportModuleId]);
+  }, [reportGroupId, reportModuleId, tr]);
 
   useEffect(() => {
     if (tab === 2 && reportGroupId) {
@@ -175,14 +178,14 @@ export function JustificationsPage() {
       });
       setSelected(null);
       setMotif('');
-      setSnackbar(
+      setSnackbar(tr(
         decision === 'accepte'
           ? 'Justificatif accepté et étudiant notifié.'
           : 'Justificatif refusé et étudiant notifié.',
-      );
+      ));
       await loadAll(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Décision impossible.');
+      setError(err instanceof Error ? err.message : tr('Décision impossible.'));
     } finally {
       setSubmitting(false);
     }
@@ -197,7 +200,7 @@ export function JustificationsPage() {
   async function saveThreshold(moduleId: string) {
     const pct = thresholds[moduleId];
     if (!pct || pct < 5 || pct > 80) {
-      setError('Le seuil doit être compris entre 5 % et 80 %.');
+      setError(tr('Le seuil doit être compris entre 5 % et 80 %.'));
       return;
     }
     setSavingThresholdId(moduleId);
@@ -207,10 +210,10 @@ export function JustificationsPage() {
         method: 'PATCH',
         body: JSON.stringify({ seuilAbsence: Number((pct / 100).toFixed(4)) }),
       });
-      setSnackbar(`Seuil du module ${moduleId} mis à jour (${pct} %).`);
+      setSnackbar(`${tr('Seuil du module')} ${moduleId} ${tr('mis à jour')} (${pct} %).`);
       await loadAll(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Modification du seuil impossible.');
+      setError(err instanceof Error ? err.message : tr('Modification du seuil impossible.'));
     } finally {
       setSavingThresholdId(null);
     }
@@ -232,10 +235,10 @@ export function JustificationsPage() {
       });
       setProposeTarget(null);
       setAvisN1('');
-      setSnackbar('Proposition d’exclusion transmise au Doyen (N2).');
+      setSnackbar(tr('Proposition d’exclusion transmise au Doyen (N2).'));
       await loadAll(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Instruction impossible.');
+      setError(err instanceof Error ? err.message : tr('Instruction impossible.'));
     } finally {
       setSubmitting(false);
     }
@@ -255,15 +258,15 @@ export function JustificationsPage() {
       );
       setDecideTarget(null);
       setMotifN2('');
-      setSnackbar(
+      setSnackbar(tr(
         res.progresWarning ||
           (exclDecision === 'confirmee'
             ? 'Exclusion confirmée, QR généré et transmise à PROGRES.'
             : 'Proposition d’exclusion rejetée.'),
-      );
+      ));
       await loadAll(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Décision impossible.');
+      setError(err instanceof Error ? err.message : tr('Décision impossible.'));
     } finally {
       setSubmitting(false);
     }
@@ -280,10 +283,10 @@ export function JustificationsPage() {
           moduleId: reportModuleId || undefined,
         }),
       });
-      setSnackbar(res.message);
+      setSnackbar(tr(res.message));
       await loadAll(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Transmission PROGRES impossible.');
+      setError(err instanceof Error ? err.message : tr('Transmission PROGRES impossible.'));
     }
   }
 
@@ -298,14 +301,13 @@ export function JustificationsPage() {
   return (
     <>
       <PageHeader
-        title="Justificatifs & Assiduité"
-        subtitle="Validation W2, seuils configurables (P-05), rapport jury (P-06) et exclusions W3 (N1 → N2 → PROGRES)."
-        eyebrow="Présences · M2"
+        title="Justificatifs & assiduité"
+        subtitle="Validation W2, seuils (P-05), rapport de jury (P-06) et exclusions W3 (N1 → N2 → PROGRES)."
       />
       {!canDecide && (
         <Alert severity="info" sx={{ mb: 2 }} className="no-print">
-          Votre profil ({role}) consulte la file en lecture seule
-          {role === 'N2' ? ' et confirme/rejette les propositions d’exclusion (W3).' : '.'}
+          {tr('Votre profil')} ({role}) {tr('consulte la file en lecture seule')}
+          {role === 'N2' ? ` ${tr('et confirme/rejette les propositions d’exclusion (W3).')}` : '.'}
         </Alert>
       )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -321,33 +323,31 @@ export function JustificationsPage() {
         <Card>
           <CardContent>
             <ChartHeader
-              eyebrow="Workflow W2"
-              title="État des justificatifs"
-              subtitle="File de validation N1 — temps réel."
+              title={tr('État des justificatifs')}
+              subtitle={tr('File de validation N1.')}
             />
             <DonutChart
               segments={[
-                { label: 'En attente', value: pending.length, color: brand.amber },
-                { label: 'Acceptés', value: accepted, color: brand.green },
-                { label: 'Refusés', value: refused, color: brand.red },
+                { label: tr('En attente'), value: pending.length, color: brand.amber },
+                { label: tr('Acceptés'), value: accepted, color: brand.green },
+                { label: tr('Refusés'), value: refused, color: brand.red },
               ]}
               centerValue={items.length}
-              centerLabel="dossiers"
+              centerLabel={tr('dossiers')}
             />
           </CardContent>
         </Card>
         <Card>
           <CardContent>
             <ChartHeader
-              eyebrow="Périmètre"
-              title="Justificatifs par module"
-              subtitle="Modules les plus concernés par les dépôts."
+                title={tr('Justificatifs par module')}
+                subtitle={tr('Modules les plus concernés par les dépôts.')}
             />
             {moduleStats.length > 0 ? (
               <HorizontalBarChart data={moduleStats} />
             ) : (
               <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-                Aucun justificatif enregistré.
+                {tr('Aucun justificatif enregistré.')}
               </Typography>
             )}
           </CardContent>
@@ -362,16 +362,16 @@ export function JustificationsPage() {
         sx={{ mb: 3, borderBottom: '1px solid', borderColor: 'divider' }}
         className="no-print"
       >
-        <Tab label={`Justificatifs W2 (${pending.length})`} />
-        <Tab label="Seuils configurables (P-05)" />
-        <Tab label="Rapport d’assiduité (P-06)" />
-        <Tab label={`Exclusions W3 (${cases.length + candidates.length})`} />
+        <Tab label={`${tr('Justificatifs W2')} (${pending.length})`} />
+        <Tab label={tr('Seuils (P-05)')} />
+        <Tab label={tr('Rapport d’assiduité (P-06)')} />
+        <Tab label={`${tr('Exclusions W3')} (${cases.length + candidates.length})`} />
       </Tabs>
 
       {tab === 0 && (
         <>
           <Typography variant="h2" sx={{ mb: 2 }}>
-            En attente ({pending.length})
+            {tr('En attente')} ({pending.length})
           </Typography>
           <Stack spacing={1.5} sx={{ mb: 4 }}>
             {pending.map((item) => (
@@ -385,10 +385,10 @@ export function JustificationsPage() {
                           <StatusChip value={item.statut} />
                         </Stack>
                         <Typography color="text.secondary">
-                          {item.moduleIntitule} · séance du {formatLongDate(item.seanceDate)}
+                          {item.moduleIntitule} · {tr('séance du')} {formatLongDate(item.seanceDate, locale)}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          Déposé le {new Date(item.submittedAt).toLocaleString('fr-FR')} · {item.fichierNom}
+                          {tr('Déposé le')} {new Date(item.submittedAt).toLocaleString(locale)} · {item.fichierNom}
                         </Typography>
                       </Box>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -401,7 +401,7 @@ export function JustificationsPage() {
                             )
                           }
                         >
-                          Fichier
+                          {tr('Fichier')}
                         </Button>
                         {canDecide && (
                           <>
@@ -412,7 +412,7 @@ export function JustificationsPage() {
                               startIcon={<CheckIcon />}
                               onClick={() => openDecision(item, 'accepte')}
                             >
-                              Accepter
+                              {tr('Accepter')}
                             </Button>
                             <Button
                               variant="outlined"
@@ -421,7 +421,7 @@ export function JustificationsPage() {
                               startIcon={<CloseIcon />}
                               onClick={() => openDecision(item, 'refuse')}
                             >
-                              Refuser
+                              {tr('Refuser')}
                             </Button>
                           </>
                         )}
@@ -429,20 +429,20 @@ export function JustificationsPage() {
                     </Stack>
                     <WorkflowTimeline
                       steps={[
-                        { label: 'Absence constatée', status: 'done', timestamp: item.seanceDate },
-                        { label: 'Justificatif déposé', status: 'done', timestamp: item.submittedAt },
-                        { label: 'Validation N1 & recalcul', status: 'current' },
+                        { label: tr('Absence constatée'), status: 'done', timestamp: item.seanceDate },
+                        { label: tr('Justificatif déposé'), status: 'done', timestamp: item.submittedAt },
+                        { label: tr('Validation N1 & recalcul'), status: 'current' },
                       ]}
                     />
                   </Stack>
                 </CardContent>
               </Card>
             ))}
-            {pending.length === 0 && <Alert severity="success">Aucun justificatif en attente.</Alert>}
+            {pending.length === 0 && <Alert severity="success">{tr('Aucun justificatif en attente.')}</Alert>}
           </Stack>
 
           <Typography variant="h2" sx={{ mb: 2 }}>
-            Traités ({processed.length})
+            {tr('Traités')} ({processed.length})
           </Typography>
           <Stack spacing={1.5}>
             {processed.map((item) => (
@@ -456,11 +456,11 @@ export function JustificationsPage() {
                           <StatusChip value={item.statut} />
                         </Stack>
                         <Typography color="text.secondary">
-                          {item.moduleIntitule} · séance du {formatLongDate(item.seanceDate)}
+                          {item.moduleIntitule} · {tr('séance du')} {formatLongDate(item.seanceDate, locale)}
                         </Typography>
                         {item.motif && (
                           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                            Motif : {item.motif}
+                            {tr('Motif')} : {item.motif}
                           </Typography>
                         )}
                       </Box>
@@ -473,15 +473,15 @@ export function JustificationsPage() {
                           )
                         }
                       >
-                        Fichier
+                        {tr('Fichier')}
                       </Button>
                     </Stack>
                     <WorkflowTimeline
                       steps={[
-                        { label: 'Absence constatée', status: 'done', timestamp: item.seanceDate },
-                        { label: 'Justificatif déposé', status: 'done', timestamp: item.submittedAt },
+                        { label: tr('Absence constatée'), status: 'done', timestamp: item.seanceDate },
+                        { label: tr('Justificatif déposé'), status: 'done', timestamp: item.submittedAt },
                         {
-                          label: item.statut === 'accepte' ? 'Accepté par N1' : 'Refusé par N1',
+                          label: tr(item.statut === 'accepte' ? 'Accepté par N1' : 'Refusé par N1'),
                           status: item.statut === 'accepte' ? 'done' : 'error',
                           timestamp: item.decidedAt,
                           detail: item.motif,
@@ -492,7 +492,7 @@ export function JustificationsPage() {
                 </CardContent>
               </Card>
             ))}
-            {processed.length === 0 && <Alert severity="info">Aucun justificatif traité.</Alert>}
+            {processed.length === 0 && <Alert severity="info">{tr('Aucun justificatif traité.')}</Alert>}
           </Stack>
         </>
       )}
@@ -519,7 +519,7 @@ export function JustificationsPage() {
                       </Typography>
                     </Box>
                     <Chip
-                      label={`Actuel : ${Math.round(mod.seuilAbsence * 100)} %`}
+                      label={`${tr('Actuel')} : ${Math.round(mod.seuilAbsence * 100)} %`}
                       color="primary"
                       size="small"
                       variant="outlined"
@@ -529,7 +529,7 @@ export function JustificationsPage() {
                     <TextField
                       size="small"
                       type="number"
-                      label="Seuil d’absence (%)"
+                      label={tr('Seuil d’absence (%)')}
                       value={thresholds[mod.id] ?? Math.round(mod.seuilAbsence * 100)}
                       onChange={(e) =>
                         setThresholds((prev) => ({ ...prev, [mod.id]: Number(e.target.value) }))
@@ -546,7 +546,7 @@ export function JustificationsPage() {
                         onClick={() => void saveThreshold(mod.id)}
                         disabled={savingThresholdId === mod.id}
                       >
-                        {savingThresholdId === mod.id ? 'Enregistrement…' : 'Appliquer'}
+                        {savingThresholdId === mod.id ? tr('Enregistrement…') : tr('Appliquer')}
                       </Button>
                     )}
                   </Stack>
@@ -565,7 +565,7 @@ export function JustificationsPage() {
                 <TextField
                   select
                   size="small"
-                  label="Groupe"
+                  label={tr('Groupe')}
                   value={reportGroupId}
                   onChange={(e) => setReportGroupId(e.target.value)}
                   sx={{ minWidth: 220 }}
@@ -579,12 +579,12 @@ export function JustificationsPage() {
                 <TextField
                   select
                   size="small"
-                  label="Module (optionnel)"
+                  label={tr('Module (optionnel)')}
                   value={reportModuleId}
                   onChange={(e) => setReportModuleId(e.target.value)}
                   sx={{ minWidth: 240 }}
                 >
-                  <MenuItem value="">Tous les modules</MenuItem>
+                  <MenuItem value="">{tr('Tous les modules')}</MenuItem>
                   {catalog.modules.map((m) => (
                     <MenuItem key={m.id} value={m.id}>
                       {m.id} — {m.intitule}
@@ -606,10 +606,10 @@ export function JustificationsPage() {
                     ).catch((err: Error) => setError(err.message));
                   }}
                 >
-                  Export CSV
+                  {tr('Export CSV')}
                 </Button>
                 <Button variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()}>
-                  Imprimer PV
+                  {tr('Imprimer PV')}
                 </Button>
                 {(role === 'N1' || role === 'N2') && (
                   <Button
@@ -618,7 +618,7 @@ export function JustificationsPage() {
                     disabled={!reportGroupId}
                     onClick={() => void transmitGroupToProgres()}
                   >
-                    Transmettre PROGRES
+                    {tr('Transmettre PROGRES')}
                   </Button>
                 )}
               </Stack>
@@ -638,7 +638,7 @@ export function JustificationsPage() {
                 {report.rows.length > 0 && (
                   <Box sx={{ mb: 3, mt: 1 }}>
                     <Typography variant="overline" color="text.secondary">
-                      Visualisation des taux injustifiés
+                      {tr('Visualisation des taux injustifiés')}
                     </Typography>
                     <Box sx={{ mt: 1 }}>
                       <HorizontalBarChart
@@ -659,13 +659,13 @@ export function JustificationsPage() {
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell>Étudiant</TableCell>
-                        <TableCell align="right">Séances</TableCell>
-                        <TableCell align="right">Présents</TableCell>
-                        <TableCell align="right">Abs. Just.</TableCell>
-                        <TableCell align="right">Abs. Injust.</TableCell>
-                        <TableCell align="right">Taux injust.</TableCell>
-                        <TableCell>Statut</TableCell>
+                        <TableCell>{tr('Étudiant')}</TableCell>
+                        <TableCell align="right">{tr('Séances')}</TableCell>
+                        <TableCell align="right">{tr('Présents')}</TableCell>
+                        <TableCell align="right">{tr('Abs. Just.')}</TableCell>
+                        <TableCell align="right">{tr('Abs. Injust.')}</TableCell>
+                        <TableCell align="right">{tr('Taux injust.')}</TableCell>
+                        <TableCell>{tr('Statut')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -680,7 +680,7 @@ export function JustificationsPage() {
                           <TableCell>
                             <Chip
                               size="small"
-                              label={r.alerte ? 'Seuil dépassé' : 'Conforme'}
+                              label={tr(r.alerte ? 'Seuil dépassé' : 'Conforme')}
                               color={r.alerte ? 'error' : 'success'}
                               variant="outlined"
                             />
@@ -700,7 +700,7 @@ export function JustificationsPage() {
         <Stack spacing={3}>
           <Box>
             <Typography variant="h2" sx={{ mb: 1.5 }}>
-              Étudiants au-dessus du seuil ({candidates.length})
+              {tr('Étudiants au-dessus du seuil')} ({candidates.length})
             </Typography>
             <Stack spacing={1.5}>
               {candidates.map((c) => (
@@ -710,8 +710,8 @@ export function JustificationsPage() {
                       <Box>
                         <Typography variant="h3">{c.etudiantNom}</Typography>
                         <Typography variant="body2" color="text.secondary">
-                          {c.moduleIntitule} ({c.groupeLibelle}) · {c.absencesInjustifiees} / {c.seancesTenues} séances (
-                          {Math.round(c.tauxInjustifie * 100)} % ≥ seuil {Math.round(c.seuil * 100)} %)
+                          {c.moduleIntitule} ({c.groupeLibelle}) · {c.absencesInjustifiees} / {c.seancesTenues} {tr('séances')} (
+                          {Math.round(c.tauxInjustifie * 100)} % ≥ {tr('seuil')} {Math.round(c.seuil * 100)} %)
                         </Typography>
                       </Box>
                       {role === 'N1' && (
@@ -725,7 +725,7 @@ export function JustificationsPage() {
                             setAvisN1('Seuil d’absentéisme injustifié dépassé sans régularisation.');
                           }}
                         >
-                          Proposer l’exclusion (N1)
+                          {tr('Proposer l’exclusion (N1)')}
                         </Button>
                       )}
                     </Stack>
@@ -733,14 +733,14 @@ export function JustificationsPage() {
                 </Card>
               ))}
               {candidates.length === 0 && (
-                <Alert severity="success">Aucun étudiant en dépassement non instruit.</Alert>
+                <Alert severity="success">{tr('Aucun étudiant en dépassement non instruit.')}</Alert>
               )}
             </Stack>
           </Box>
 
           <Box>
             <Typography variant="h2" sx={{ mb: 1.5 }}>
-              Dossiers d’exclusion W3 ({cases.length})
+              {tr('Dossiers d’exclusion W3')} ({cases.length})
             </Typography>
             <Stack spacing={2}>
               {cases.map((c) => (
@@ -761,18 +761,18 @@ export function JustificationsPage() {
                               }
                             />
                             {c.verificationCode && (
-                              <Chip label={`Réf. ${c.verificationCode}`} size="small" variant="outlined" />
+                              <Chip label={`${tr('Réf.')} ${c.verificationCode}`} size="small" variant="outlined" />
                             )}
                           </Stack>
                           <Typography color="text.secondary">
-                            {c.moduleIntitule} · {Math.round(c.tauxInjustifie * 100)} % (seuil {Math.round(c.seuil * 100)} %)
+                            {c.moduleIntitule} · {Math.round(c.tauxInjustifie * 100)} % ({tr('seuil')} {Math.round(c.seuil * 100)} %)
                           </Typography>
                           <Typography variant="body2" sx={{ mt: 0.5 }}>
-                            Avis N1 ({c.proposeePar}) : {c.avisN1}
+                            {tr('Avis N1')} ({c.proposeePar}) : {c.avisN1}
                           </Typography>
                           {c.motifN2 && (
                             <Typography variant="body2" color="text.secondary">
-                              Décision N2 ({c.decidedBy}) : {c.motifN2}
+                              {tr('Décision N2')} ({c.decidedBy}) : {c.motifN2}
                             </Typography>
                           )}
                         </Box>
@@ -794,10 +794,10 @@ export function JustificationsPage() {
                                 onClick={() => {
                                   setDecideTarget(c);
                                   setExclDecision('confirmee');
-                                  setMotifN2('Exclusion confirmée après vérification du dossier.');
+                                  setMotifN2(tr('Exclusion confirmée après vérification du dossier.'));
                                 }}
                               >
-                                Confirmer (N2)
+                                {tr('Confirmer (N2)')}
                               </Button>
                               <Button
                                 size="small"
@@ -808,7 +808,7 @@ export function JustificationsPage() {
                                   setMotifN2('');
                                 }}
                               >
-                                Rejeter
+                                {tr('Rejeter')}
                               </Button>
                             </>
                           )}
@@ -819,7 +819,7 @@ export function JustificationsPage() {
                               startIcon={<PrintIcon />}
                               onClick={() => window.print()}
                             >
-                              Décision PDF
+                              {tr('Décision PDF')}
                             </Button>
                           )}
                           {c.statut === 'confirmee' && !c.progresTransmittedAt && (role === 'N1' || role === 'N2') && (
@@ -829,26 +829,26 @@ export function JustificationsPage() {
                               startIcon={<SendIcon />}
                               onClick={() => void transmitGroupToProgres(c.id)}
                             >
-                              Transmettre PROGRES
+                              {tr('Transmettre PROGRES')}
                             </Button>
                           )}
                         </Stack>
                       </Stack>
                       <WorkflowTimeline
-                        title="Workflow W3 — Exclusion pour absentéisme"
+                        title={tr('Workflow W3 — Exclusion pour absentéisme')}
                         steps={[
                           {
-                            label: 'Seuil dépassé & alerte',
+                            label: tr('Seuil dépassé & alerte'),
                             status: 'done',
                             detail: `${Math.round(c.tauxInjustifie * 100)} % ≥ ${Math.round(c.seuil * 100)} %`,
                           },
                           {
-                            label: 'Instruction & proposition N1',
+                            label: tr('Instruction & proposition N1'),
                             status: 'done',
                             timestamp: c.proposeeAt,
                           },
                           {
-                            label: 'Décision Doyen (N2)',
+                            label: tr('Décision Doyen (N2)'),
                             status:
                               c.statut === 'confirmee'
                                 ? 'done'
@@ -859,7 +859,7 @@ export function JustificationsPage() {
                             detail: c.verificationCode,
                           },
                           {
-                            label: 'Transmission idempotente PROGRES',
+                            label: tr('Transmission idempotente PROGRES'),
                             status: c.progresTransmittedAt
                               ? 'done'
                               : c.statut === 'confirmee'
@@ -875,7 +875,7 @@ export function JustificationsPage() {
                 </Card>
               ))}
               {cases.length === 0 && (
-                <Alert severity="info">Aucune procédure d’exclusion instruite pour le moment.</Alert>
+                <Alert severity="info">{tr('Aucune procédure d’exclusion instruite pour le moment.')}</Alert>
               )}
             </Stack>
           </Box>
@@ -884,7 +884,7 @@ export function JustificationsPage() {
 
       <Dialog open={Boolean(selected)} onClose={() => setSelected(null)} fullWidth maxWidth="sm">
         <DialogTitle>
-          {decision === 'accepte' ? 'Accepter le justificatif' : 'Refuser le justificatif'}
+          {tr(decision === 'accepte' ? 'Accepter le justificatif' : 'Refuser le justificatif')}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -892,7 +892,7 @@ export function JustificationsPage() {
               {selected?.etudiantNom} · {selected?.moduleIntitule}
             </Alert>
             <TextField
-              label="Motif / commentaire"
+              label={tr('Motif / commentaire')}
               value={motif}
               onChange={(event) => setMotif(event.target.value)}
               multiline
@@ -902,7 +902,7 @@ export function JustificationsPage() {
             />
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setSelected(null)} disabled={submitting}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button
                 variant="contained"
@@ -910,7 +910,7 @@ export function JustificationsPage() {
                 onClick={() => void submitDecision()}
                 disabled={submitting || (decision === 'refuse' && !motif.trim())}
               >
-                {submitting ? 'Enregistrement…' : 'Confirmer'}
+                {submitting ? tr('Enregistrement…') : tr('Confirmer')}
               </Button>
             </DialogActions>
           </Stack>
@@ -918,7 +918,7 @@ export function JustificationsPage() {
       </Dialog>
 
       <Dialog open={Boolean(proposeTarget)} onClose={() => setProposeTarget(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Instruire une exclusion (N1 → N2)</DialogTitle>
+        <DialogTitle>{tr('Instruire une exclusion (N1 → N2)')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {proposeTarget && (
@@ -927,7 +927,7 @@ export function JustificationsPage() {
               </Alert>
             )}
             <TextField
-              label="Avis motivé du chef de département"
+              label={tr('Avis motivé du chef de département')}
               value={avisN1}
               onChange={(e) => setAvisN1(e.target.value)}
               multiline
@@ -937,7 +937,7 @@ export function JustificationsPage() {
             />
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setProposeTarget(null)} disabled={submitting}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button
                 variant="contained"
@@ -945,7 +945,7 @@ export function JustificationsPage() {
                 onClick={() => void submitExclusionProposal()}
                 disabled={submitting || avisN1.trim().length < 3}
               >
-                Transmettre à N2
+                {tr('Transmettre à N2')}
               </Button>
             </DialogActions>
           </Stack>
@@ -954,7 +954,7 @@ export function JustificationsPage() {
 
       <Dialog open={Boolean(decideTarget)} onClose={() => setDecideTarget(null)} fullWidth maxWidth="sm">
         <DialogTitle>
-          {exclDecision === 'confirmee' ? 'Confirmer l’exclusion (N2)' : 'Rejeter l’exclusion (N2)'}
+          {tr(exclDecision === 'confirmee' ? 'Confirmer l’exclusion (N2)' : 'Rejeter l’exclusion (N2)')}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -964,7 +964,7 @@ export function JustificationsPage() {
               </Alert>
             )}
             <TextField
-              label="Motif officiel du Doyen"
+              label={tr('Motif officiel du Doyen')}
               value={motifN2}
               onChange={(e) => setMotifN2(e.target.value)}
               multiline
@@ -974,7 +974,7 @@ export function JustificationsPage() {
             />
             <DialogActions sx={{ px: 0 }}>
               <Button onClick={() => setDecideTarget(null)} disabled={submitting}>
-                Annuler
+                {tr('Annuler')}
               </Button>
               <Button
                 variant="contained"
@@ -982,7 +982,7 @@ export function JustificationsPage() {
                 onClick={() => void submitExclusionDecision()}
                 disabled={submitting || motifN2.trim().length < 3}
               >
-                Confirmer la décision
+                {tr('Confirmer la décision')}
               </Button>
             </DialogActions>
           </Stack>
