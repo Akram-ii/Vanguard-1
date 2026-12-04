@@ -16,7 +16,7 @@ import {
   supabase,
 } from '../supabase.js';
 import { canManageDepartment } from '../rbac.js';
-import { HttpError, overlaps } from '../utils.js';
+import { HttpError, addDaysIso, minutesToTime, overlaps, toMinutes } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 import { getResilienceStatus } from './resilience.js';
@@ -154,6 +154,80 @@ export async function checkSessionConflicts(
   return conflicts;
 }
 
+export interface SlotSuggestion {
+  jour: string;
+  creneau: { debut: string; fin: string };
+}
+
+const SUGGESTION_DAYS = 14;
+const SUGGESTION_DAY_START = 8 * 60;
+const SUGGESTION_DAY_END = 19 * 60;
+const SUGGESTION_STEP = 30;
+
+/**
+ * Finds conflict-free slots for the same module/teacher/group/room by shifting
+ * the time on the candidate day and the following two weeks.
+ * Uses exactly the same rules as checkSessionConflicts (teacher, room, group).
+ */
+export async function suggestConflictFreeSlots(
+  candidate: SessionInput,
+  excludeId?: string,
+  limit = 4,
+): Promise<SlotSuggestion[]> {
+  const firstDay = candidate.jour;
+  const lastDay = addDaysIso(firstDay, SUGGESTION_DAYS);
+  const { data, error } = await supabase
+    .from('seances')
+    .select('*')
+    .eq('semestre', candidate.semestre)
+    .gte('jour', firstDay)
+    .lte('jour', lastDay)
+    .in('statut', ['brouillon', 'publiee', 'rattrapage']);
+  if (error) throw new HttpError(500, error.message);
+
+  const booked = (data || [])
+    .map((row) => mapSession(row))
+    .filter((session) => session.id !== excludeId);
+
+  const duration = Math.max(
+    SUGGESTION_STEP,
+    toMinutes(candidate.creneau.fin) - toMinutes(candidate.creneau.debut),
+  );
+  const stepCount = Math.ceil(duration / SUGGESTION_STEP) * SUGGESTION_STEP;
+  const suggestions: SlotSuggestion[] = [];
+
+  for (let offset = 0; offset <= SUGGESTION_DAYS && suggestions.length < limit; offset += 1) {
+    const jour = addDaysIso(firstDay, offset);
+    const sameDay = booked.filter((session) => session.jour === jour);
+    let dayCount = 0;
+    let start = SUGGESTION_DAY_START;
+    // Two non-overlapping options per day, then move to the next day.
+    while (
+      start + duration <= SUGGESTION_DAY_END &&
+      dayCount < 2 &&
+      suggestions.length < limit
+    ) {
+      const creneau = { debut: minutesToTime(start), fin: minutesToTime(start + duration) };
+      const busy = sameDay.some(
+        (session) =>
+          overlaps(creneau, session.creneau) &&
+          (session.enseignantId === candidate.enseignantId ||
+            session.salleCode === candidate.salleCode ||
+            session.groupeId === candidate.groupeId),
+      );
+      if (busy) {
+        start += SUGGESTION_STEP;
+        continue;
+      }
+      suggestions.push({ jour, creneau });
+      dayCount += 1;
+      start += stepCount;
+    }
+  }
+
+  return suggestions;
+}
+
 async function getTeacher(teacherId: string) {
   const { data, error } = await supabase
     .from('users')
@@ -199,7 +273,8 @@ async function buildSession(
 
   const conflicts = await checkSessionConflicts(input);
   if (conflicts.length) {
-    throw new HttpError(409, 'Créneau en conflit.', { conflicts });
+    const suggestions = await suggestConflictFreeSlots(input);
+    throw new HttpError(409, 'Créneau en conflit.', { conflicts, suggestions });
   }
 
   return {

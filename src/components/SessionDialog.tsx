@@ -14,7 +14,7 @@ import type { Group, Module, Room, Session, UserProfile } from '../../shared/typ
 import { apiFetch, ApiError } from '../api';
 import { SEMESTER } from '../constants';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
-import { todayIso } from '../utils/date';
+import { formatLongDate, todayIso } from '../utils/date';
 
 interface Catalog {
   modules: (Module & { id: string })[];
@@ -27,6 +27,11 @@ interface Conflict {
   type: string;
   message: string;
   seanceId: string;
+}
+
+interface SlotSuggestion {
+  jour: string;
+  creneau: { debut: string; fin: string };
 }
 
 export function SessionDialog({
@@ -45,6 +50,7 @@ export function SessionDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [suggestions, setSuggestions] = useState<SlotSuggestion[]>([]);
   const [moduleId, setModuleId] = useState('M1');
   const [type, setType] = useState('TD');
   const [groupeId, setGroupeId] = useState('G1');
@@ -59,6 +65,7 @@ export function SessionDialog({
     if (!silent) {
       setError(null);
       setConflicts([]);
+      setSuggestions([]);
       setLoading(true);
     }
     Promise.all([apiFetch<Catalog>('/catalog'), apiFetch<Session[]>('/sessions')])
@@ -130,6 +137,7 @@ export function SessionDialog({
     event.preventDefault();
     setError(null);
     setConflicts([]);
+    setSuggestions([]);
     setSaving(true);
     try {
       const payload = {
@@ -159,14 +167,26 @@ export function SessionDialog({
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
-        const details = err.details as { conflicts?: Conflict[] } | undefined;
+        const details = err.details as
+          | { conflicts?: Conflict[]; suggestions?: SlotSuggestion[] }
+          | undefined;
         setConflicts(details?.conflicts || []);
+        setSuggestions(details?.suggestions || []);
       } else {
         setError(err instanceof Error ? err.message : 'Enregistrement impossible.');
       }
     } finally {
       setSaving(false);
     }
+  }
+
+  function applySuggestion(suggestion: SlotSuggestion) {
+    setJour(suggestion.jour);
+    setDebut(suggestion.creneau.debut);
+    setFin(suggestion.creneau.fin);
+    setConflicts([]);
+    setSuggestions([]);
+    setError(null);
   }
 
   return (
@@ -191,6 +211,31 @@ export function SessionDialog({
                   <li key={`${conflict.seanceId}-${conflict.type}-${index}`}>
                     <Typography variant="body2">{conflict.message}</Typography>
                   </li>
+                ))}
+              </Stack>
+            </Alert>
+          )}
+          {suggestions.length > 0 && (
+            <Alert severity="info">
+              <Typography fontWeight={700} sx={{ mb: 0.5 }}>
+                Créneaux libres proposés
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 1.25 }}>
+                Ces créneaux conservent le module, l’enseignant, le groupe et la salle, et ne
+                présentent aucun conflit.
+              </Typography>
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                {suggestions.map((suggestion) => (
+                  <Button
+                    key={`${suggestion.jour}-${suggestion.creneau.debut}`}
+                    size="small"
+                    variant="outlined"
+                    onClick={() => applySuggestion(suggestion)}
+                    sx={{ textTransform: 'none' }}
+                  >
+                    {formatLongDate(suggestion.jour)} · {suggestion.creneau.debut}–
+                    {suggestion.creneau.fin}
+                  </Button>
                 ))}
               </Stack>
             </Alert>

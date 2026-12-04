@@ -40,6 +40,19 @@ export function localDate(value = new Date()): string {
   return value.toISOString().slice(0, 10);
 }
 
+export function addDaysIso(value: string, days: number): string {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function minutesToTime(minutes: number): string {
+  const normalized = Math.max(0, Math.min(24 * 60, Math.round(minutes)));
+  const hours = Math.floor(normalized / 60);
+  const rest = normalized % 60;
+  return `${String(hours).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
+}
+
 export function displayDate(value: string): string {
   const date = new Date(`${value}T12:00:00`);
   return new Intl.DateTimeFormat('fr-FR', {

@@ -56,13 +56,16 @@ export async function computeModuleAffectation(
   const scheduledByTeacherType = new Map<string, number>();
   const { data: seances, error: seancesError } = await supabase
     .from('seances')
-    .select('enseignant_id, type, creneau')
+    .select('enseignant_id, type, heure_debut, heure_fin')
     .eq('module_id', moduleId)
     .eq('statut', 'publiee');
   if (seancesError) throw new HttpError(500, seancesError.message);
   for (const seance of seances || []) {
     const key = `${String(seance.enseignant_id)}:${String(seance.type)}`;
-    const heures = creneauHeures(seance.creneau);
+    const heures = creneauHeures({
+      debut: String(seance.heure_debut).slice(0, 5),
+      fin: String(seance.heure_fin).slice(0, 5),
+    });
     scheduledByTeacherType.set(key, (scheduledByTeacherType.get(key) || 0) + heures);
   }
 

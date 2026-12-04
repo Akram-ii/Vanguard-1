@@ -11,6 +11,12 @@ export function useSessions() {
   const [error, setError] = useState<string | null>(null);
   const refetchRef = useRef<(() => void) | null>(null);
 
+  // Stable accessor: the ref is filled inside the fetch effect, so returning
+  // `refetchRef.current` directly would hand consumers a stale `null`.
+  const refetch = useCallback(() => {
+    refetchRef.current?.();
+  }, []);
+
   const scopeKey = useMemo(() => {
     if (!claims || !user) return '';
     return [
@@ -105,5 +111,5 @@ export function useSessions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, scopeKey]);
 
-  return { sessions, loading, error, refetchRef: refetchRef.current };
+  return { sessions, loading, error, refetch };
 }

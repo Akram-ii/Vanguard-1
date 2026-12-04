@@ -126,7 +126,7 @@ async function downloadTimetablePdf(sessions: Session[]): Promise<void> {
 
 export function TimetablePage() {
   const { role } = useAuth();
-  const { sessions, loading, error, refetchRef } = useSessions();
+  const { sessions, loading, error, refetch } = useSessions();
   const [view, setView] = useState<'semaine' | 'semestre'>('semaine');
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -193,7 +193,7 @@ export function TimetablePage() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
-      void refetchRef!();
+      void refetch();
       setSnackbar({
         message: 'Séance déplacée avec succès.',
         severity: 'success',
@@ -207,7 +207,7 @@ export function TimetablePage() {
             : 'Impossible de déplacer la séance.';
       setSnackbar({ message, severity: 'error' });
     }
-  }, []);
+  }, [refetch]);
 
   const regularDrafts = sessions.filter(
     (session) => session.statut === 'brouillon' && !session.replacesSeanceId,
