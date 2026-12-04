@@ -207,6 +207,7 @@ export function TimetableCalendar({
   return (
     <>
       <Box
+        className="timetable-calendar"
         sx={{
           border: '1px solid',
           borderColor: 'divider',
@@ -216,9 +217,10 @@ export function TimetableCalendar({
           boxShadow: '0 1px 2px rgba(15, 31, 51, 0.04)',
         }}
       >
-        <Box ref={scrollRef} sx={{ overflow: 'auto', maxHeight: 'min(72vh, 760px)' }}>
-          <Box sx={{ minWidth: CALENDAR_MIN_WIDTH }}>
+        <Box ref={scrollRef} className="timetable-calendar-scroll" sx={{ overflow: 'auto', maxHeight: 'min(72vh, 760px)' }}>
+          <Box className="timetable-calendar-inner" sx={{ minWidth: CALENDAR_MIN_WIDTH }}>
             <Box
+              className="timetable-calendar-header"
               sx={{
                 display: 'grid',
                 gridTemplateColumns: `${TIME_GUTTER}px repeat(${days.length}, minmax(0, 1fr))`,
@@ -301,6 +303,7 @@ export function TimetableCalendar({
             </Box>
 
             <Box
+              className="timetable-calendar-body"
               sx={{
                 display: 'grid',
                 gridTemplateColumns: `${TIME_GUTTER}px repeat(${days.length}, minmax(0, 1fr))`,

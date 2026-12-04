@@ -23,7 +23,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
-import PrintIcon from '@mui/icons-material/Print';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import PublishIcon from '@mui/icons-material/Publish';
 import type {
   RattrapageRequest,
@@ -33,6 +33,7 @@ import type {
   TimeSlot,
 } from '../../shared/types';
 import { apiFetch, ApiError } from '../api';
+import html2pdf from 'html2pdf.js';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { SessionCard } from '../components/SessionCard';
@@ -57,6 +58,69 @@ function groupByDay(sessions: Session[]): Map<string, Session[]> {
     list.sort((a, b) => a.creneau.debut.localeCompare(b.creneau.debut));
   }
   return map;
+}
+
+async function buildTimetableTableHtml(sessions: Session[]): Promise<string> {
+  const sorted = [...sessions].sort((a, b) => {
+    if (a.jour !== b.jour) return a.jour.localeCompare(b.jour);
+    return a.creneau.debut.localeCompare(b.creneau.debut);
+  });
+
+  const header = ['Date', 'Créneau', 'Module', 'Type', 'Groupe', 'Enseignant', 'Salle', 'Statut'];
+  const rows = sorted.map((s, index) => [
+    s.jour,
+    `${s.creneau.debut} – ${s.creneau.fin}`,
+    s.moduleIntitule,
+    s.type,
+    s.groupeLibelle,
+    s.enseignantNom,
+    s.salleLibelle,
+    s.statut,
+  ]);
+
+  const thead = `<thead style="background:#123b6d;"><tr>${header
+    .map((h) => `<th style="padding:8px;border:1px solid #d8e1ec;color:#ffffff;font-weight:700;">${h}</th>`)
+    .join('')}</tr></thead>`;
+  const bodyRows = rows
+    .map(
+      (row, index) =>
+        `<tr style="background:${index % 2 === 0 ? '#ffffff' : '#f3f6fa'}">${
+          row.map((cell) => `<td style="padding:8px;border:1px solid #e2e8f0;">${cell}</td>`).join('')
+        }</tr>`,
+    )
+    .join('');
+  const tbody = `<tbody>${bodyRows}</tbody>`;
+  const table = `<table border="0" style="width:100%;border-collapse:collapse;font-size:11px;">${thead}${tbody}</table>`;
+
+  const firstJour = sorted[0]?.jour || '';
+  const lastJour = sorted[sorted.length - 1]?.jour || '';
+  const title = `<div style="font-family:Arial,Helvetica,sans-serif;padding:4px 0 12px;">
+    <h2 style="font-size:16px;color:#123b6d;margin:0 0 4px;">Emploi du Temps — Semestre 2026/2027</h2>
+    <p style="font-size:11px;color:#52647a;margin:0;">Période concernée : ${firstJour} → ${lastJour} · ${sorted.length} séance(s)</p>
+  </div>`;
+
+  return `${title}${table}`;
+}
+
+async function downloadTimetablePdf(sessions: Session[]): Promise<void> {
+  const container = document.createElement('div');
+  container.innerHTML = await buildTimetableTableHtml(sessions);
+  document.body.appendChild(container);
+
+  try {
+    await html2pdf()
+      .set({
+        margin: 10,
+        filename: 'emploi-du-temps-semaine.pdf',
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      })
+      .from(container)
+      .save();
+  } finally {
+    container.remove();
+  }
 }
 
 export function TimetablePage() {
@@ -353,10 +417,11 @@ export function TimetablePage() {
             <Button
               variant="outlined"
               size="small"
-              startIcon={<PrintIcon />}
-              onClick={() => window.print()}
+              startIcon={<PictureAsPdfIcon />}
+              onClick={() => void downloadTimetablePdf(filtered)}
+              disabled={visibleSessions.length === 0}
             >
-              Imprimer / PDF
+              Télécharger PDF (.pdf)
             </Button>
             {role === 'N1' && (
               <>
