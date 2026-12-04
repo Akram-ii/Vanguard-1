@@ -101,6 +101,21 @@ test('la lecture d’une séance respecte le groupe et le département', () => {
   assert.equal(canReadSession(user('N1', { departement: DEPT_MATH }), session), false);
 });
 
+test('un étudiant peut lire un CM de sa section même si groupeId pointe vers un autre groupe de la section', () => {
+  const cmSession = {
+    id: 'SEANCE-CM-A',
+    type: 'CM',
+    enseignantId: 'enseignant',
+    groupeId: 'G1',
+    sectionGroupIds: ['G1', 'G2'],
+    departement: DEPT_INFO,
+    faculte: FACULTY,
+    statut: 'publiee',
+  } as unknown as Session;
+  assert.equal(canReadSession(user('A1', { groupeIds: ['G2'] }), cmSession), true);
+  assert.equal(canReadSession(user('A1', { groupeIds: ['G4'] }), cmSession), false);
+});
+
 test('un enseignant ne gère que les modules explicitement rattachés', () => {
   const module = { id: 'M1' } as Module;
   assert.equal(canManageModule(user('A2', { moduleIds: ['M1'] }), module), true);

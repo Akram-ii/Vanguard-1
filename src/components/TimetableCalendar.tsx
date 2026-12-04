@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import EditIcon from '@mui/icons-material/Edit';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import PlaceOutlinedIcon from '@mui/icons-material/PlaceOutlined';
+import RepeatIcon from '@mui/icons-material/Repeat';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -36,7 +38,7 @@ import { StatusChip } from './StatusChip';
 
 const HOUR_HEIGHT = 64;
 const TIME_GUTTER = 68;
-const CALENDAR_MIN_WIDTH = 980;
+const CALENDAR_MIN_WIDTH = 760;
 
 interface DropPreview {
   day: string;
@@ -51,6 +53,7 @@ export interface TimetableCalendarProps {
   role: Role;
   canEdit: boolean;
   onEditDraft: (session: Session) => void;
+  onDeleteDraft?: (session: Session) => void;
   onProposeRattrapage: (session: Session) => void;
   onMoveSession: (session: Session, jour: string, creneau: TimeSlot) => Promise<void>;
 }
@@ -72,6 +75,7 @@ export function TimetableCalendar({
   role,
   canEdit,
   onEditDraft,
+  onDeleteDraft,
   onProposeRattrapage,
   onMoveSession,
 }: TimetableCalendarProps) {
@@ -836,8 +840,22 @@ export function TimetableCalendar({
                     {selected.moduleIntitule}
                   </Typography>
                   <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
-                    <Chip label={selected.type} size="small" color="secondary" variant="outlined" />
+                    <Chip
+                      label={selected.type === 'CM' ? 'CM · Section' : selected.type}
+                      size="small"
+                      color="secondary"
+                      variant="outlined"
+                    />
                     <Chip label={selected.groupeLibelle} size="small" variant="outlined" />
+                    {selected.isWeekly && (
+                      <Chip
+                        icon={<RepeatIcon />}
+                        label="Hebdomadaire"
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                      />
+                    )}
                     <StatusChip value={selected.statut} />
                   </Stack>
                 </Box>
@@ -891,8 +909,22 @@ export function TimetableCalendar({
                 </Typography>
               </Stack>
             </DialogContent>
-            <DialogActions sx={{ px: 3, py: 2 }}>
+            <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
               <Button onClick={() => setSelected(null)}>Fermer</Button>
+              {canEditDraft && onDeleteDraft && (
+                <Button
+                  variant="outlined"
+                  color="error"
+                  startIcon={<DeleteOutlineIcon />}
+                  onClick={() => {
+                    const session = selected;
+                    setSelected(null);
+                    onDeleteDraft(session);
+                  }}
+                >
+                  Supprimer le brouillon
+                </Button>
+              )}
               {canEditDraft && (
                 <Button
                   variant="contained"

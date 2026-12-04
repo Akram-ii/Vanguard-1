@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -9,12 +10,24 @@ import DialogTitle from '@mui/material/DialogTitle';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import type { Group, Module, Room, Session, UserProfile } from '../../shared/types';
+import type { Group, Module, Room, Session, SessionType, UserProfile } from '../../shared/types';
+import {
+  addDaysIsoShared,
+  buildSectionsCatalog,
+  DEFAULT_SEMESTER_WEEKS,
+  getSectionKey,
+  getWeekdayFromIso,
+  isStudyDayIso,
+  STUDY_WEEKDAYS,
+  sundayOfIso,
+} from '../../shared/timetable';
 import { apiFetch, ApiError } from '../api';
 import { SEMESTER } from '../constants';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
-import { formatLongDate, todayIso } from '../utils/date';
+import { formatLongDate, isoDate, studyWeekStart } from '../utils/date';
 
 interface Catalog {
   modules: (Module & { id: string })[];
@@ -38,12 +51,20 @@ export function SessionDialog({
   open,
   onClose,
   onCreated,
+  onDeleteDraft,
   editingSession,
+  defaultWeekStart,
+  defaultSectionKey,
+  defaultGroupId,
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (mode: 'create' | 'edit') => void;
+  onDeleteDraft?: (session: Session) => void;
   editingSession?: Session | null;
+  defaultWeekStart?: string;
+  defaultSectionKey?: string;
+  defaultGroupId?: string;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
@@ -51,77 +72,114 @@ export function SessionDialog({
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [suggestions, setSuggestions] = useState<SlotSuggestion[]>([]);
+
   const [moduleId, setModuleId] = useState('M1');
-  const [type, setType] = useState('TD');
-  const [groupeId, setGroupeId] = useState('G1');
+  const [type, setType] = useState<SessionType>('CM');
+  const [sectionKey, setSectionKey] = useState('');
+  const [groupeId, setGroupeId] = useState('');
   const [enseignantId, setEnseignantId] = useState('');
   const [salleCode, setSalleCode] = useState('A101');
-  const [jour, setJour] = useState(todayIso());
-  const [debut, setDebut] = useState('08:00');
-  const [fin, setFin] = useState('09:30');
 
-  const loadOptions = useCallback((silent = false) => {
-    if (!open) return;
-    if (!silent) {
-      setError(null);
-      setConflicts([]);
-      setSuggestions([]);
-      setLoading(true);
-    }
-    Promise.all([apiFetch<Catalog>('/catalog'), apiFetch<Session[]>('/sessions')])
-      .then(([data, sessions]) => {
-        setCatalog(data);
-        if (silent) return;
-        if (editingSession) {
-          setModuleId(editingSession.moduleId);
-          setType(editingSession.type);
-          setGroupeId(editingSession.groupeId);
-          setEnseignantId(editingSession.enseignantId);
-          setSalleCode(editingSession.salleCode);
-          setJour(editingSession.jour);
-          setDebut(editingSession.creneau.debut);
-          setFin(editingSession.creneau.fin);
-          return;
-        }
-        const today = todayIso();
-        const reference =
-          sessions.find(
-            (session) =>
-              session.jour === today &&
-              session.moduleId === 'M1' &&
-              session.groupeId === 'G1' &&
-              session.statut === 'publiee',
-          ) || sessions.find((session) => session.jour === today);
-        const defaultModule =
-          data.modules.find((module) => module.id === reference?.moduleId) ||
-          data.modules.find((module) => module.id === 'M1') ||
-          data.modules[0];
-        const defaultGroup =
-          data.groups.find((group) => group.id === reference?.groupeId) ||
-          data.groups.find((group) => group.id === 'G1') ||
-          data.groups[0];
-        const defaultTeacher =
-          data.teachers.find((teacher) => teacher.id === reference?.enseignantId) ||
-          data.teachers.find((teacher) => teacher.nom.includes('Haddad')) ||
-          data.teachers[0];
-        const defaultRoom =
-          data.rooms.find((room) => room.code === reference?.salleCode) ||
-          data.rooms.find((room) => room.code === 'A101') ||
-          data.rooms[0];
-        setModuleId(defaultModule?.id || '');
-        setType(reference?.type || 'TD');
-        setGroupeId(defaultGroup?.id || '');
-        setEnseignantId(defaultTeacher?.id || '');
-        setSalleCode(defaultRoom?.code || '');
-        setJour(reference?.jour || today);
-        setDebut(reference?.creneau.debut || '08:00');
-        setFin(reference?.creneau.fin || '09:30');
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Catalogue indisponible.'))
-      .finally(() => {
-        if (!silent) setLoading(false);
-      });
-  }, [open, editingSession]);
+  const [recurrence, setRecurrence] = useState<'hebdomadaire' | 'ponctuelle'>('hebdomadaire');
+  const [studyWeekday, setStudyWeekday] = useState<number>(0);
+  const [weekStartSunday, setWeekStartSunday] = useState<string>(
+    defaultWeekStart || isoDate(studyWeekStart(new Date())),
+  );
+  const [weeks, setWeeks] = useState<number>(DEFAULT_SEMESTER_WEEKS);
+  const [jour, setJour] = useState<string>(defaultWeekStart || isoDate(studyWeekStart(new Date())));
+  const [editScope, setEditScope] = useState<'series' | 'single'>('series');
+
+  const [debut, setDebut] = useState('08:30');
+  const [fin, setFin] = useState('10:00');
+
+  const sections = useMemo(
+    () => buildSectionsCatalog(catalog?.groups || []),
+    [catalog?.groups],
+  );
+
+  const selectedSection = useMemo(
+    () => sections.find((s) => s.key === sectionKey) || sections[0],
+    [sections, sectionKey],
+  );
+
+  const sectionGroups = useMemo(
+    () => selectedSection?.groups || [],
+    [selectedSection],
+  );
+
+  const loadOptions = useCallback(
+    (silent = false) => {
+      if (!open) return;
+      if (!silent) {
+        setError(null);
+        setConflicts([]);
+        setSuggestions([]);
+        setLoading(true);
+      }
+      apiFetch<Catalog>('/catalog')
+        .then((data) => {
+          setCatalog(data);
+          if (silent) return;
+
+          const allSections = buildSectionsCatalog(data.groups || []);
+          const fallbackSunday = defaultWeekStart || isoDate(studyWeekStart(new Date()));
+
+          if (editingSession) {
+            setModuleId(editingSession.moduleId);
+            setType(editingSession.type);
+            const editGroup = data.groups.find((g) => g.id === editingSession.groupeId);
+            const editSectionKey =
+              editingSession.sectionKey ||
+              (editGroup ? getSectionKey(editGroup) : allSections[0]?.key || '');
+            setSectionKey(editSectionKey);
+            setGroupeId(editingSession.groupeId);
+            setEnseignantId(editingSession.enseignantId);
+            setSalleCode(editingSession.salleCode);
+            setJour(editingSession.jour);
+            setDebut(editingSession.creneau.debut);
+            setFin(editingSession.creneau.fin);
+            const weekday = getWeekdayFromIso(editingSession.jour);
+            setStudyWeekday(weekday <= 4 ? weekday : 0);
+            setWeekStartSunday(sundayOfIso(editingSession.jour));
+            setEditScope(editingSession.isWeekly ? 'series' : 'single');
+            return;
+          }
+
+          const preferredSection =
+            allSections.find((s) => s.key === defaultSectionKey) || allSections[0];
+          const preferredGroup =
+            preferredSection?.groups.find((g) => g.id === defaultGroupId) ||
+            preferredSection?.groups[0];
+          const defaultModule =
+            data.modules.find((module) => module.id === 'M1') || data.modules[0];
+          const defaultTeacher =
+            data.teachers.find((teacher) => teacher.nom.includes('Haddad')) ||
+            data.teachers[0];
+          const defaultRoom =
+            data.rooms.find((room) => room.statut === 'disponible') || data.rooms[0];
+
+          setModuleId(defaultModule?.id || '');
+          setType(defaultGroupId ? 'TD' : 'CM');
+          setSectionKey(preferredSection?.key || '');
+          setGroupeId(preferredGroup?.id || '');
+          setEnseignantId(defaultTeacher?.id || '');
+          setSalleCode(defaultRoom?.code || '');
+          setRecurrence('hebdomadaire');
+          setStudyWeekday(0);
+          setWeekStartSunday(fallbackSunday);
+          setWeeks(DEFAULT_SEMESTER_WEEKS);
+          setJour(fallbackSunday);
+          setDebut('08:30');
+          setFin('10:00');
+          setEditScope('series');
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : 'Catalogue indisponible.'))
+        .finally(() => {
+          if (!silent) setLoading(false);
+        });
+    },
+    [open, editingSession, defaultWeekStart, defaultSectionKey, defaultGroupId],
+  );
 
   useEffect(() => {
     loadOptions(false);
@@ -133,8 +191,35 @@ export function SessionDialog({
     open,
   );
 
+  function handleSectionChange(nextKey: string) {
+    setSectionKey(nextKey);
+    const sec = sections.find((s) => s.key === nextKey);
+    if (sec && sec.groups.length > 0 && !sec.groups.some((g) => g.id === groupeId)) {
+      setGroupeId(sec.groups[0].id);
+    }
+  }
+
+  const effectiveJour = useMemo(() => {
+    if (editingSession) {
+      if (editingSession.isWeekly && editScope === 'series') {
+        return addDaysIsoShared(sundayOfIso(editingSession.jour), studyWeekday);
+      }
+      return jour;
+    }
+    if (recurrence === 'hebdomadaire') {
+      return addDaysIsoShared(sundayOfIso(weekStartSunday), studyWeekday);
+    }
+    return jour;
+  }, [editingSession, editScope, studyWeekday, jour, recurrence, weekStartSunday]);
+
+  const studyDayInvalid = Boolean(effectiveJour && !isStudyDayIso(effectiveJour));
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!isStudyDayIso(effectiveJour)) {
+      setError('Les séances ne peuvent avoir lieu que du dimanche au jeudi (pas de cours le vendredi ni le samedi).');
+      return;
+    }
     setError(null);
     setConflicts([]);
     setSuggestions([]);
@@ -143,12 +228,16 @@ export function SessionDialog({
       const payload = {
         moduleId,
         type,
-        groupeId,
+        groupeId: type === 'CM' ? '' : groupeId,
+        sectionKey: selectedSection?.key || sectionKey,
         enseignantId,
         salleCode,
-        jour,
+        jour: effectiveJour,
         creneau: { debut, fin },
         semestre: SEMESTER,
+        recurrence: editingSession ? 'ponctuelle' : recurrence,
+        weeks,
+        scope: editingSession?.isWeekly ? editScope : 'single',
       };
       if (editingSession) {
         await apiFetch(`/sessions/${editingSession.id}`, {
@@ -182,6 +271,13 @@ export function SessionDialog({
 
   function applySuggestion(suggestion: SlotSuggestion) {
     setJour(suggestion.jour);
+    const weekday = getWeekdayFromIso(suggestion.jour);
+    if (weekday <= 4) {
+      setStudyWeekday(weekday);
+    }
+    if (recurrence === 'hebdomadaire' && !editingSession) {
+      setWeekStartSunday(sundayOfIso(suggestion.jour));
+    }
     setDebut(suggestion.creneau.debut);
     setFin(suggestion.creneau.fin);
     setConflicts([]);
@@ -190,17 +286,23 @@ export function SessionDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={false}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
         {editingSession ? 'Modifier la séance — brouillon' : 'Nouvelle séance — brouillon'}
       </DialogTitle>
       <DialogContent>
         <Stack component="form" spacing={2} onSubmit={submit} sx={{ mt: 1 }}>
           <Alert severity="info">
-            La séance est créée en brouillon. Elle ne devient visible qu’après publication et
-            verrouillage par le chef de département.
+            L’EDT est structuré par <strong>section</strong> (pour les cours CM) et par{' '}
+            <strong>groupe</strong> (pour les TD/TP), du <strong>dimanche au jeudi</strong>.
           </Alert>
           {error && <Alert severity="error">{error}</Alert>}
+          {studyDayInvalid && (
+            <Alert severity="warning">
+              Le jour choisi tombe un vendredi ou un samedi. Choisissez un jour d’étude entre le
+              dimanche et le jeudi.
+            </Alert>
+          )}
           {conflicts.length > 0 && (
             <Alert severity="warning">
               <Typography fontWeight={700} sx={{ mb: 1 }}>
@@ -218,11 +320,10 @@ export function SessionDialog({
           {suggestions.length > 0 && (
             <Alert severity="info">
               <Typography fontWeight={700} sx={{ mb: 0.5 }}>
-                Créneaux libres proposés
+                Créneaux libres proposés (dimanche – jeudi)
               </Typography>
               <Typography variant="body2" sx={{ mb: 1.25 }}>
-                Ces créneaux conservent le module, l’enseignant, le groupe et la salle, et ne
-                présentent aucun conflit.
+                Ces créneaux sont disponibles pour l’enseignant, la salle et la section/groupe :
               </Typography>
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
                 {suggestions.map((suggestion) => (
@@ -240,34 +341,131 @@ export function SessionDialog({
               </Stack>
             </Alert>
           )}
+
+          {!editingSession ? (
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                Mode de planification
+              </Typography>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={recurrence}
+                onChange={(_e, val) => val && setRecurrence(val)}
+              >
+                <ToggleButton value="hebdomadaire">
+                  Hebdomadaire (tout le semestre)
+                </ToggleButton>
+                <ToggleButton value="ponctuelle">
+                  Ponctuelle (ajustement / date précise)
+                </ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
+          ) : (
+            editingSession.isWeekly && (
+              <TextField
+                select
+                label="Portée de la modification"
+                value={editScope}
+                onChange={(e) => setEditScope(e.target.value as 'series' | 'single')}
+                fullWidth
+              >
+                <MenuItem value="series">
+                  Toute la série hebdomadaire (recommandé pour l’EDT du semestre)
+                </MenuItem>
+                <MenuItem value="single">
+                  Uniquement cette date ({formatLongDate(editingSession.jour)}) — ajustement ponctuel
+                </MenuItem>
+              </TextField>
+            )
+          )}
+
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-            <TextField select label="Module" value={moduleId} onChange={(event) => setModuleId(event.target.value)} required>
+            <TextField
+              select
+              label="Section"
+              value={selectedSection?.key || ''}
+              onChange={(event) => handleSectionChange(event.target.value)}
+              required
+            >
+              {sections.map((sec) => (
+                <MenuItem key={sec.key} value={sec.key}>
+                  {sec.label} ({sec.groups.length} groupe{sec.groups.length > 1 ? 's' : ''})
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              select
+              label="Type de séance"
+              value={type}
+              onChange={(event) => setType(event.target.value as SessionType)}
+              required
+            >
+              <MenuItem value="CM">CM — Cours (toute la section)</MenuItem>
+              <MenuItem value="TD">TD — Travaux dirigés (par groupe)</MenuItem>
+              <MenuItem value="TP">TP — Travaux pratiques (par groupe)</MenuItem>
+            </TextField>
+
+            {type === 'CM' ? (
+              <TextField
+                label="Audience"
+                value={`Toute la section (${selectedSection?.label || '—'})`}
+                disabled
+                helperText="Un cours (CM) bloque la section entière."
+              />
+            ) : (
+              <TextField
+                select
+                label="Groupe"
+                value={sectionGroups.some((g) => g.id === groupeId) ? groupeId : sectionGroups[0]?.id || ''}
+                onChange={(event) => setGroupeId(event.target.value)}
+                required
+                helperText="TD/TP affectés à un groupe de la section."
+              >
+                {sectionGroups.map((group) => (
+                  <MenuItem key={group.id} value={group.id}>
+                    {group.libelle}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+
+            <TextField
+              select
+              label="Module"
+              value={moduleId}
+              onChange={(event) => setModuleId(event.target.value)}
+              required
+            >
               {(catalog?.modules || []).map((module) => (
                 <MenuItem key={module.id} value={module.id}>
                   {module.id} — {module.intitule}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select label="Type" value={type} onChange={(event) => setType(event.target.value)} required>
-              <MenuItem value="CM">CM</MenuItem>
-              <MenuItem value="TD">TD</MenuItem>
-              <MenuItem value="TP">TP</MenuItem>
-            </TextField>
-            <TextField select label="Groupe" value={groupeId} onChange={(event) => setGroupeId(event.target.value)} required>
-              {(catalog?.groups || []).map((group) => (
-                <MenuItem key={group.id} value={group.id}>
-                  {group.libelle}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField select label="Enseignant" value={enseignantId} onChange={(event) => setEnseignantId(event.target.value)} required>
+
+            <TextField
+              select
+              label="Enseignant"
+              value={enseignantId}
+              onChange={(event) => setEnseignantId(event.target.value)}
+              required
+            >
               {(catalog?.teachers || []).map((teacher) => (
                 <MenuItem key={teacher.id} value={teacher.id}>
                   {teacher.nom}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select label="Salle" value={salleCode} onChange={(event) => setSalleCode(event.target.value)} required>
+
+            <TextField
+              select
+              label="Salle"
+              value={salleCode}
+              onChange={(event) => setSalleCode(event.target.value)}
+              required
+            >
               {(catalog?.rooms || []).map((room) => (
                 <MenuItem key={room.code} value={room.code}>
                   {room.code} — {room.batiment}
@@ -275,21 +473,110 @@ export function SessionDialog({
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Date" type="date" value={jour} onChange={(event) => setJour(event.target.value)} InputLabelProps={{ shrink: true }} required />
-            <TextField label="Début" type="time" value={debut} onChange={(event) => setDebut(event.target.value)} InputLabelProps={{ shrink: true }} required />
-            <TextField label="Fin" type="time" value={fin} onChange={(event) => setFin(event.target.value)} InputLabelProps={{ shrink: true }} required />
+
+            {(!editingSession && recurrence === 'hebdomadaire') ||
+            (editingSession?.isWeekly && editScope === 'series') ? (
+              <>
+                <TextField
+                  select
+                  label="Jour d’étude (Dim – Jeu)"
+                  value={studyWeekday}
+                  onChange={(event) => setStudyWeekday(Number(event.target.value))}
+                  required
+                >
+                  {STUDY_WEEKDAYS.map((day) => (
+                    <MenuItem key={day.value} value={day.value}>
+                      {day.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                {!editingSession ? (
+                  <TextField
+                    label="Nombre de semaines"
+                    type="number"
+                    value={weeks}
+                    onChange={(event) =>
+                      setWeeks(Math.max(1, Math.min(24, Number(event.target.value) || 1)))
+                    }
+                    inputProps={{ min: 1, max: 24 }}
+                    helperText={`À partir de la semaine du ${formatLongDate(sundayOfIso(weekStartSunday))}`}
+                    required
+                  />
+                ) : (
+                  <TextField
+                    label="Semaine de référence"
+                    value={formatLongDate(effectiveJour)}
+                    disabled
+                  />
+                )}
+              </>
+            ) : (
+              <TextField
+                label="Date (dimanche à jeudi)"
+                type="date"
+                value={jour}
+                onChange={(event) => setJour(event.target.value)}
+                InputLabelProps={{ shrink: true }}
+                error={studyDayInvalid}
+                helperText="Vendredi et samedi exclus."
+                required
+              />
+            )}
+
+            <TextField
+              label="Début"
+              type="time"
+              value={debut}
+              onChange={(event) => setDebut(event.target.value)}
+              InputLabelProps={{ shrink: true }}
+              required
+            />
+            <TextField
+              label="Fin"
+              type="time"
+              value={fin}
+              onChange={(event) => setFin(event.target.value)}
+              InputLabelProps={{ shrink: true }}
+              required
+            />
           </Box>
+
           <Typography variant="caption" color="text.secondary">
-            R13 est simulé : les salles en maintenance et les conflits enseignant / salle / groupe
-            sont refusés côté API.
+            Contrôles automatiques : jours d’étude (dimanche–jeudi), disponibilité salle R13, et
+            conflits enseignant / salle / section / groupe.
           </Typography>
-          <DialogActions sx={{ px: 0 }}>
-            <Button onClick={onClose} disabled={saving}>
-              Annuler
-            </Button>
-            <Button type="submit" variant="contained" disabled={saving || loading}>
-              {saving ? 'Enregistrement…' : editingSession ? 'Enregistrer' : 'Créer le brouillon'}
-            </Button>
+
+          <DialogActions sx={{ px: 0, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+            <Box>
+              {editingSession && onDeleteDraft && (
+                <Button
+                  color="error"
+                  variant="outlined"
+                  startIcon={<DeleteOutlineIcon />}
+                  disabled={saving}
+                  onClick={() => {
+                    onClose();
+                    onDeleteDraft(editingSession);
+                  }}
+                >
+                  Supprimer le brouillon
+                </Button>
+              )}
+            </Box>
+            <Stack direction="row" spacing={1}>
+              <Button onClick={onClose} disabled={saving}>
+                Annuler
+              </Button>
+              <Button type="submit" variant="contained" disabled={saving || loading || studyDayInvalid}>
+                {saving
+                  ? 'Enregistrement…'
+                  : editingSession
+                    ? 'Enregistrer'
+                    : recurrence === 'hebdomadaire'
+                      ? `Créer le créneau (${weeks} sem.)`
+                      : 'Créer le brouillon'}
+              </Button>
+            </Stack>
           </DialogActions>
         </Stack>
       </DialogContent>

@@ -321,11 +321,11 @@ export function DashboardPage() {
   const alerts = absences?.summaries.filter((summary) => summary.alerte).length || 0;
 
   const weekdayData = useMemo(() => {
-    const labels = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-    const todayIndex = (parseIso(todayIso()).getDay() + 6) % 7;
+    const labels = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu'];
+    const todayIndex = parseIso(todayIso()).getDay();
     return labels.map((label, index) => {
       const value = sessions.filter((session) => {
-        const dayIndex = (parseIso(session.jour).getDay() + 6) % 7;
+        const dayIndex = parseIso(session.jour).getDay();
         return dayIndex === index;
       }).length;
       return {

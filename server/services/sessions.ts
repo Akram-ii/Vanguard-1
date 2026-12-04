@@ -9,6 +9,16 @@ import type {
   SessionType,
 } from '../../shared/types.js';
 import {
+  buildWeeklySessionId,
+  DEFAULT_SEMESTER_WEEKS,
+  evaluateSessionConflicts,
+  formatSectionLabel,
+  getSectionKey,
+  isStudyDayIso,
+  parseWeeklySessionId,
+  type ConflictDetail,
+} from '../../shared/timetable.js';
+import {
   mapGroup,
   mapModule,
   mapRoom,
@@ -16,7 +26,13 @@ import {
   supabase,
 } from '../supabase.js';
 import { canManageDepartment } from '../rbac.js';
-import { HttpError, addDaysIso, minutesToTime, overlaps, toMinutes } from '../utils.js';
+import {
+  addDaysIso,
+  diffDaysIso,
+  HttpError,
+  minutesToTime,
+  toMinutes,
+} from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 import { getResilienceStatus } from './resilience.js';
@@ -24,21 +40,36 @@ import { getResilienceStatus } from './resilience.js';
 export interface SessionInput {
   moduleId: string;
   type: SessionType;
-  groupeId: string;
+  groupeId?: string;
+  sectionKey?: string;
   enseignantId: string;
   salleCode: string;
   jour: string;
   creneau: { debut: string; fin: string };
   semestre: string;
+  recurrence?: 'hebdomadaire' | 'ponctuelle';
+  weeks?: number;
+  scope?: 'single' | 'series';
 }
 
-export interface Conflict {
-  type: 'enseignant' | 'salle' | 'groupe';
-  message: string;
-  seanceId: string;
-  moduleIntitule?: string;
-  salleCode?: string;
-  creneau?: { debut: string; fin: string };
+export type Conflict = ConflictDetail;
+
+export interface SlotSuggestion {
+  jour: string;
+  creneau: { debut: string; fin: string };
+}
+
+const SUGGESTION_DAYS = 14;
+const SUGGESTION_DAY_START = 8 * 60;
+const SUGGESTION_DAY_END = 18 * 60 + 30;
+const SUGGESTION_STEP = 30;
+const STUDY_DAY_ERROR =
+  'Les séances ne peuvent être programmées que du dimanche au jeudi (pas de cours le vendredi ni le samedi).';
+
+function assertStudyDay(jour: string): void {
+  if (!isStudyDayIso(jour)) {
+    throw new HttpError(422, STUDY_DAY_ERROR);
+  }
 }
 
 export async function getSession(id: string): Promise<Session> {
@@ -102,92 +133,251 @@ export async function checkRoomAvailability(
   return { room, degraded: r13Degraded };
 }
 
-export async function checkSessionConflicts(
-  candidate: SessionInput,
-  excludeId?: string,
-): Promise<Conflict[]> {
-  const { data, error } = await supabase
-    .from('seances')
-    .select('*')
-    .eq('semestre', candidate.semestre)
-    .eq('jour', candidate.jour)
-    .in('statut', ['brouillon', 'publiee', 'rattrapage']);
+interface GroupSectionMaps {
+  groups: Group[];
+  groupById: Map<string, Group>;
+  groupSectionMap: Map<string, { sectionKey: string; sectionLabel: string }>;
+  sectionGroupIds: Map<string, string[]>;
+}
+
+async function loadGroupSectionMaps(departement?: string): Promise<GroupSectionMaps> {
+  let query = supabase.from('groupes').select('*');
+  if (departement) query = query.eq('departement', departement);
+  const { data, error } = await query;
   if (error) throw new HttpError(500, error.message);
 
-  const conflicts: Conflict[] = [];
-  for (const row of data || []) {
-    const other = mapSession(row);
-    if (other.id === excludeId) continue;
-    if (!overlaps(candidate.creneau, other.creneau)) continue;
+  const groups = (data || []).map((row) => mapGroup(row));
+  const groupById = new Map<string, Group>();
+  const groupSectionMap = new Map<string, { sectionKey: string; sectionLabel: string }>();
+  const sectionGroupIds = new Map<string, string[]>();
 
-    if (other.enseignantId === candidate.enseignantId) {
-      conflicts.push({
-        type: 'enseignant',
-        message: `Conflit enseignant : ${other.enseignantNom} a déjà le module « ${other.moduleIntitule} » (${other.salleLibelle}, ${other.creneau.debut}–${other.creneau.fin}).`,
-        seanceId: other.id,
-        moduleIntitule: other.moduleIntitule,
-        salleCode: other.salleCode,
-        creneau: other.creneau,
-      });
-    }
-    if (other.salleCode === candidate.salleCode) {
-      conflicts.push({
-        type: 'salle',
-        message: `Conflit salle : ${other.salleLibelle} est déjà occupée par « ${other.moduleIntitule} » (${other.groupeLibelle}, ${other.creneau.debut}–${other.creneau.fin}).`,
-        seanceId: other.id,
-        moduleIntitule: other.moduleIntitule,
-        salleCode: other.salleCode,
-        creneau: other.creneau,
-      });
-    }
-    if (other.groupeId === candidate.groupeId) {
-      conflicts.push({
-        type: 'groupe',
-        message: `Conflit groupe : ${other.groupeLibelle} a déjà « ${other.moduleIntitule} » (${other.creneau.debut}–${other.creneau.fin}).`,
-        seanceId: other.id,
-        moduleIntitule: other.moduleIntitule,
-        salleCode: other.salleCode,
-        creneau: other.creneau,
-      });
+  for (const group of groups) {
+    groupById.set(group.id, group);
+    const sectionKey = getSectionKey(group);
+    const sectionLabel = formatSectionLabel(group);
+    groupSectionMap.set(group.id, { sectionKey, sectionLabel });
+    const list = sectionGroupIds.get(sectionKey) || [];
+    list.push(group.id);
+    sectionGroupIds.set(sectionKey, list);
+  }
+  for (const list of sectionGroupIds.values()) {
+    list.sort((a, b) => a.localeCompare(b));
+  }
+  return { groups, groupById, groupSectionMap, sectionGroupIds };
+}
+
+export function attachSectionMetadata(
+  session: Session,
+  maps: Pick<GroupSectionMaps, 'groupById' | 'sectionGroupIds'>,
+): Session {
+  const group = maps.groupById.get(session.groupeId);
+  const parsed = parseWeeklySessionId(session.id);
+  if (!group) {
+    return {
+      ...session,
+      isWeekly: Boolean(parsed),
+      seriesId: parsed?.seriesId,
+    };
+  }
+  const sectionKey = getSectionKey(group);
+  const sectionLabel = formatSectionLabel(group);
+  const groupIds = maps.sectionGroupIds.get(sectionKey) || [session.groupeId];
+  return {
+    ...session,
+    groupeLibelle: session.type === 'CM' ? sectionLabel : session.groupeLibelle,
+    section: group.section,
+    sectionKey,
+    sectionLabel,
+    sectionGroupIds: groupIds,
+    isWeekly: Boolean(parsed),
+    seriesId: parsed?.seriesId,
+  };
+}
+
+export async function enrichSessionsWithSections(sessions: Session[]): Promise<Session[]> {
+  if (!sessions.length) return [];
+  const maps = await loadGroupSectionMaps();
+  return sessions.map((session) => attachSectionMetadata(session, maps));
+}
+
+export async function getSectionGroupIdsForGroup(groupId: string): Promise<string[]> {
+  const group = await getGroup(groupId);
+  const { data, error } = await supabase
+    .from('groupes')
+    .select('id')
+    .eq('departement', group.departement)
+    .eq('specialite', group.specialite)
+    .eq('niveau', group.niveau)
+    .eq('section', group.section);
+  if (error) throw new HttpError(500, error.message);
+  return (data || []).map((row) => String(row.id));
+}
+
+export async function getSessionAudienceGroup(session: Session): Promise<Group> {
+  const primary = await getGroup(session.groupeId);
+  if (session.type !== 'CM') return primary;
+
+  const { data, error } = await supabase
+    .from('groupes')
+    .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+    .eq('departement', primary.departement)
+    .eq('specialite', primary.specialite)
+    .eq('niveau', primary.niveau)
+    .eq('section', primary.section)
+    .order('id', { ascending: true });
+  if (error) throw new HttpError(500, error.message);
+
+  const sectionGroups = (data || []).map((row) => {
+    const members = Array.isArray(row.groupe_etudiants)
+      ? (row.groupe_etudiants as Record<string, unknown>[])
+      : [];
+    return mapGroup(row, members);
+  });
+
+  const seen = new Set<string>();
+  const mergedStudents = [];
+  for (const grp of sectionGroups) {
+    for (const student of grp.etudiants) {
+      if (seen.has(student.id)) continue;
+      seen.add(student.id);
+      mergedStudents.push(student);
     }
   }
-  return conflicts;
+
+  return {
+    ...primary,
+    libelle: formatSectionLabel(primary),
+    etudiants: mergedStudents,
+  };
 }
 
-export interface SlotSuggestion {
-  jour: string;
-  creneau: { debut: string; fin: string };
+export async function listSessionsForActor(
+  actor: AuthUser,
+  semestre: string,
+): Promise<Session[]> {
+  let query = supabase
+    .from('seances')
+    .select('*')
+    .eq('semestre', semestre)
+    .order('jour', { ascending: true })
+    .order('heure_debut', { ascending: true });
+
+  let studentSectionGroupIds: Set<string> | null = null;
+  const studentGroupIds = new Set(actor.groupeIds || []);
+
+  if (actor.role === 'A1') {
+    if (!studentGroupIds.size) return [];
+    const maps = await loadGroupSectionMaps();
+    const sectionKeys = new Set<string>();
+    for (const gid of studentGroupIds) {
+      const info = maps.groupSectionMap.get(gid);
+      if (info) sectionKeys.add(info.sectionKey);
+    }
+    const expanded = new Set<string>(studentGroupIds);
+    for (const sk of sectionKeys) {
+      for (const gid of maps.sectionGroupIds.get(sk) || []) {
+        expanded.add(gid);
+      }
+    }
+    studentSectionGroupIds = expanded;
+    query = query.in('groupe_id', [...expanded]).neq('statut', 'brouillon');
+  } else if (actor.role === 'A2') {
+    query = query.eq('enseignant_id', actor.uid).neq('statut', 'brouillon');
+  } else if (actor.role === 'N1') {
+    query = query.eq('departement', actor.departement || '');
+  } else if (actor.role === 'N2') {
+    query = query.eq('faculte', actor.faculte || '').neq('statut', 'brouillon');
+  } else if (actor.role === 'A3' || actor.role === 'N3') {
+    query = query.neq('statut', 'brouillon');
+  }
+
+  const { data, error } = await query;
+  if (error) throw new HttpError(500, error.message);
+
+  let sessions = (data || []).map(mapSession);
+  if (actor.role === 'A1' && studentSectionGroupIds) {
+    sessions = sessions.filter(
+      (s) => s.type === 'CM' || studentGroupIds.has(s.groupeId),
+    );
+  }
+  return enrichSessionsWithSections(sessions);
 }
 
-const SUGGESTION_DAYS = 14;
-const SUGGESTION_DAY_START = 8 * 60;
-const SUGGESTION_DAY_END = 19 * 60;
-const SUGGESTION_STEP = 30;
-
-/**
- * Finds conflict-free slots for the same module/teacher/group/room by shifting
- * the time on the candidate day and the following two weeks.
- * Uses exactly the same rules as checkSessionConflicts (teacher, room, group).
- */
-export async function suggestConflictFreeSlots(
-  candidate: SessionInput,
-  excludeId?: string,
-  limit = 4,
-): Promise<SlotSuggestion[]> {
-  const firstDay = candidate.jour;
-  const lastDay = addDaysIso(firstDay, SUGGESTION_DAYS);
+async function loadSemesterActiveSessions(semestre: string): Promise<Session[]> {
   const { data, error } = await supabase
     .from('seances')
     .select('*')
-    .eq('semestre', candidate.semestre)
-    .gte('jour', firstDay)
-    .lte('jour', lastDay)
+    .eq('semestre', semestre)
     .in('statut', ['brouillon', 'publiee', 'rattrapage']);
   if (error) throw new HttpError(500, error.message);
+  return (data || []).map(mapSession);
+}
 
-  const booked = (data || [])
-    .map((row) => mapSession(row))
-    .filter((session) => session.id !== excludeId);
+export async function checkSessionConflicts(
+  candidate: {
+    type: SessionType;
+    groupeId: string;
+    enseignantId: string;
+    salleCode: string;
+    jour: string;
+    creneau: { debut: string; fin: string };
+    semestre: string;
+    sectionKey?: string;
+  },
+  excludeId?: string,
+): Promise<Conflict[]> {
+  const [{ data, error }, maps] = await Promise.all([
+    supabase
+      .from('seances')
+      .select('*')
+      .eq('semestre', candidate.semestre)
+      .eq('jour', candidate.jour)
+      .in('statut', ['brouillon', 'publiee', 'rattrapage']),
+    loadGroupSectionMaps(),
+  ]);
+  if (error) throw new HttpError(500, error.message);
+
+  const existing = (data || []).map(mapSession);
+  return evaluateSessionConflicts({
+    candidate: {
+      type: candidate.type,
+      groupeId: candidate.groupeId,
+      enseignantId: candidate.enseignantId,
+      salleCode: candidate.salleCode,
+      jour: candidate.jour,
+      creneau: candidate.creneau,
+      sectionKey: candidate.sectionKey,
+    },
+    existing,
+    groupSectionMap: maps.groupSectionMap,
+    excludeIds: excludeId ? new Set([excludeId]) : undefined,
+  });
+}
+
+function buildSuggestionsFromBooked(params: {
+  candidate: {
+    type: SessionType;
+    groupeId: string;
+    enseignantId: string;
+    salleCode: string;
+    jour: string;
+    creneau: { debut: string; fin: string };
+    sectionKey?: string;
+  };
+  booked: Session[];
+  groupSectionMap: Map<string, { sectionKey: string; sectionLabel: string }>;
+  excludeIds?: Set<string>;
+  weeksCount?: number;
+  limit?: number;
+}): SlotSuggestion[] {
+  const {
+    candidate,
+    booked,
+    groupSectionMap,
+    excludeIds,
+    weeksCount = 1,
+    limit = 4,
+  } = params;
 
   const duration = Math.max(
     SUGGESTION_STEP,
@@ -197,25 +387,37 @@ export async function suggestConflictFreeSlots(
   const suggestions: SlotSuggestion[] = [];
 
   for (let offset = 0; offset <= SUGGESTION_DAYS && suggestions.length < limit; offset += 1) {
-    const jour = addDaysIso(firstDay, offset);
-    const sameDay = booked.filter((session) => session.jour === jour);
+    const jour = addDaysIso(candidate.jour, offset);
+    if (!isStudyDayIso(jour)) continue;
+
+    const targetDates = Array.from({ length: weeksCount }, (_, w) => addDaysIso(jour, w * 7));
     let dayCount = 0;
     let start = SUGGESTION_DAY_START;
-    // Two non-overlapping options per day, then move to the next day.
+
     while (
       start + duration <= SUGGESTION_DAY_END &&
       dayCount < 2 &&
       suggestions.length < limit
     ) {
       const creneau = { debut: minutesToTime(start), fin: minutesToTime(start + duration) };
-      const busy = sameDay.some(
-        (session) =>
-          overlaps(creneau, session.creneau) &&
-          (session.enseignantId === candidate.enseignantId ||
-            session.salleCode === candidate.salleCode ||
-            session.groupeId === candidate.groupeId),
+      const hasConflict = targetDates.some(
+        (d) =>
+          evaluateSessionConflicts({
+            candidate: {
+              type: candidate.type,
+              groupeId: candidate.groupeId,
+              enseignantId: candidate.enseignantId,
+              salleCode: candidate.salleCode,
+              jour: d,
+              creneau,
+              sectionKey: candidate.sectionKey,
+            },
+            existing: booked,
+            groupSectionMap,
+            excludeIds,
+          }).length > 0,
       );
-      if (busy) {
+      if (hasConflict) {
         start += SUGGESTION_STEP;
         continue;
       }
@@ -226,6 +428,29 @@ export async function suggestConflictFreeSlots(
   }
 
   return suggestions;
+}
+
+/**
+ * Finds conflict-free slots on Sun–Thu study days by shifting
+ * the time on the candidate day and the following two weeks.
+ */
+export async function suggestConflictFreeSlots(
+  candidate: SessionInput & { groupeId: string },
+  excludeId?: string,
+  limit = 4,
+): Promise<SlotSuggestion[]> {
+  const [booked, maps] = await Promise.all([
+    loadSemesterActiveSessions(candidate.semestre),
+    loadGroupSectionMaps(),
+  ]);
+  return buildSuggestionsFromBooked({
+    candidate,
+    booked,
+    groupSectionMap: maps.groupSectionMap,
+    excludeIds: excludeId ? new Set([excludeId]) : undefined,
+    weeksCount: candidate.recurrence === 'hebdomadaire' ? candidate.weeks || DEFAULT_SEMESTER_WEEKS : 1,
+    limit,
+  });
 }
 
 async function getTeacher(teacherId: string) {
@@ -239,71 +464,72 @@ async function getTeacher(teacherId: string) {
   return data as { id: string; nom: string; profil: string; departement: string };
 }
 
-async function buildSession(
-  input: SessionInput,
-  actor: AuthUser,
-  status: Session['statut'] = 'brouillon',
-): Promise<Session> {
-  if (!canManageDepartment(actor, undefined) && actor.role !== 'N1') {
-    throw new HttpError(403, 'Seul le chef de département peut créer une séance.');
-  }
-  if (!actor.departement) throw new HttpError(403, 'Département non configuré.');
+async function resolveTargetGroupAndSection(params: {
+  type: SessionType;
+  groupeId?: string;
+  sectionKey?: string;
+  department: string;
+}): Promise<{
+  group: Group;
+  sectionKey: string;
+  sectionLabel: string;
+  displayGroupLabel: string;
+  maps: GroupSectionMaps;
+}> {
+  const { type, groupeId, sectionKey, department } = params;
+  const maps = await loadGroupSectionMaps();
 
-  if (input.creneau.debut >= input.creneau.fin) {
-    throw new HttpError(422, 'Le créneau est invalide.');
+  if (type === 'CM') {
+    let resolvedSectionKey = sectionKey;
+    let primaryGroup: Group | undefined;
+
+    if (groupeId) {
+      primaryGroup = maps.groupById.get(groupeId);
+      if (!primaryGroup) throw new HttpError(404, 'Groupe introuvable.');
+      resolvedSectionKey = getSectionKey(primaryGroup);
+    }
+
+    if (!resolvedSectionKey) {
+      throw new HttpError(422, 'La section est obligatoire pour un cours (CM).');
+    }
+
+    const groupIds = maps.sectionGroupIds.get(resolvedSectionKey) || [];
+    if (!groupIds.length) {
+      throw new HttpError(404, 'Section introuvable.');
+    }
+    const canonicalGroup = maps.groupById.get(groupIds[0])!;
+    if (canonicalGroup.departement !== department) {
+      throw new HttpError(403, 'Section hors de votre département.');
+    }
+    const label = formatSectionLabel(canonicalGroup);
+    return {
+      group: canonicalGroup,
+      sectionKey: resolvedSectionKey,
+      sectionLabel: label,
+      displayGroupLabel: label,
+      maps,
+    };
   }
 
-  const [module, group, teacher, roomCheck] = await Promise.all([
-    getModule(input.moduleId),
-    getGroup(input.groupeId),
-    getTeacher(input.enseignantId),
-    checkRoomAvailability(input.salleCode),
-  ]);
-  const room = roomCheck.room;
-
-  if (module.departement !== actor.departement) {
-    throw new HttpError(403, 'Module hors de votre département.');
+  if (!groupeId) {
+    throw new HttpError(422, 'Le groupe est obligatoire pour un TD ou un TP.');
   }
-  if (group.departement !== actor.departement) {
+  const group = maps.groupById.get(groupeId);
+  if (!group) throw new HttpError(404, 'Groupe introuvable.');
+  if (group.departement !== department) {
     throw new HttpError(403, 'Groupe hors de votre département.');
   }
-  if (teacher.profil !== 'A2' || teacher.departement !== actor.departement) {
-    throw new HttpError(422, 'Enseignant hors de votre département.');
-  }
-
-  const conflicts = await checkSessionConflicts(input);
-  if (conflicts.length) {
-    const suggestions = await suggestConflictFreeSlots(input);
-    throw new HttpError(409, 'Créneau en conflit.', { conflicts, suggestions });
-  }
-
   return {
-    id: `SEANCE-${randomUUID()}`,
-    moduleId: module.id,
-    type: input.type,
-    groupeId: group.id,
-    enseignantId: input.enseignantId,
-    salleCode: room.code,
-    jour: input.jour,
-    creneau: input.creneau,
-    semestre: input.semestre,
-    statut: status,
-    departement: module.departement,
-    faculte: module.faculte,
-    moduleIntitule: module.intitule,
-    groupeLibelle: group.libelle,
-    enseignantNom: teacher.nom || 'Enseignant',
-    salleLibelle: `${room.code} — ${room.batiment}`,
-    createdAt: new Date().toISOString(),
+    group,
+    sectionKey: getSectionKey(group),
+    sectionLabel: formatSectionLabel(group),
+    displayGroupLabel: group.libelle,
+    maps,
   };
 }
 
-export async function createSession(
-  input: SessionInput,
-  actor: AuthUser,
-): Promise<Session> {
-  const session = await buildSession(input, actor);
-  const { error } = await supabase.from('seances').insert({
+function toDbSessionRow(session: Session) {
+  return {
     id: session.id,
     module_id: session.moduleId,
     type: session.type,
@@ -322,17 +548,130 @@ export async function createSession(
     enseignant_nom: session.enseignantNom,
     salle_libelle: session.salleLibelle,
     created_at: session.createdAt,
-  });
+  };
+}
+
+export async function createSession(
+  input: SessionInput,
+  actor: AuthUser,
+): Promise<Session> {
+  if (!canManageDepartment(actor, undefined) && actor.role !== 'N1') {
+    throw new HttpError(403, 'Seul le chef de département peut créer une séance.');
+  }
+  if (!actor.departement) throw new HttpError(403, 'Département non configuré.');
+
+  assertStudyDay(input.jour);
+  if (input.creneau.debut >= input.creneau.fin) {
+    throw new HttpError(422, 'Le créneau est invalide.');
+  }
+
+  const [module, resolved, teacher, roomCheck, booked] = await Promise.all([
+    getModule(input.moduleId),
+    resolveTargetGroupAndSection({
+      type: input.type,
+      groupeId: input.groupeId,
+      sectionKey: input.sectionKey,
+      department: actor.departement,
+    }),
+    getTeacher(input.enseignantId),
+    checkRoomAvailability(input.salleCode),
+    loadSemesterActiveSessions(input.semestre),
+  ]);
+  const room = roomCheck.room;
+
+  if (module.departement !== actor.departement) {
+    throw new HttpError(403, 'Module hors de votre département.');
+  }
+  if (teacher.profil !== 'A2' || teacher.departement !== actor.departement) {
+    throw new HttpError(422, 'Enseignant hors de votre département.');
+  }
+
+  const isWeekly = input.recurrence === 'hebdomadaire';
+  const weeksCount = isWeekly ? Math.max(1, Math.min(24, input.weeks || DEFAULT_SEMESTER_WEEKS)) : 1;
+  const dates = Array.from({ length: weeksCount }, (_, i) => addDaysIso(input.jour, i * 7));
+
+  const allConflicts: Conflict[] = [];
+  for (const date of dates) {
+    const dayConflicts = evaluateSessionConflicts({
+      candidate: {
+        type: input.type,
+        groupeId: resolved.group.id,
+        enseignantId: input.enseignantId,
+        salleCode: room.code,
+        jour: date,
+        creneau: input.creneau,
+        sectionKey: resolved.sectionKey,
+      },
+      existing: booked,
+      groupSectionMap: resolved.maps.groupSectionMap,
+    });
+    allConflicts.push(...dayConflicts);
+  }
+
+  if (allConflicts.length) {
+    const suggestions = buildSuggestionsFromBooked({
+      candidate: {
+        type: input.type,
+        groupeId: resolved.group.id,
+        enseignantId: input.enseignantId,
+        salleCode: room.code,
+        jour: input.jour,
+        creneau: input.creneau,
+        sectionKey: resolved.sectionKey,
+      },
+      booked,
+      groupSectionMap: resolved.maps.groupSectionMap,
+      weeksCount,
+    });
+    throw new HttpError(409, 'Créneau en conflit.', {
+      conflicts: allConflicts.slice(0, 10),
+      suggestions,
+    });
+  }
+
+  const now = new Date().toISOString();
+  const seriesId = isWeekly ? randomUUID() : undefined;
+  const sessions: Session[] = dates.map((jour, index) => ({
+    id: seriesId ? buildWeeklySessionId(seriesId, index) : `SEANCE-${randomUUID()}`,
+    moduleId: module.id,
+    type: input.type,
+    groupeId: resolved.group.id,
+    enseignantId: input.enseignantId,
+    salleCode: room.code,
+    jour,
+    creneau: input.creneau,
+    semestre: input.semestre,
+    statut: 'brouillon',
+    departement: module.departement,
+    faculte: module.faculte,
+    moduleIntitule: module.intitule,
+    groupeLibelle: resolved.displayGroupLabel,
+    enseignantNom: teacher.nom || 'Enseignant',
+    salleLibelle: `${room.code} — ${room.batiment}`,
+    createdAt: now,
+  }));
+
+  const { error } = await supabase.from('seances').insert(sessions.map(toDbSessionRow));
   if (error) throw new HttpError(500, error.message);
 
   await writeAudit({
     actor,
     action: 'SEANCE_CREEE',
     entite: 'seance',
-    entiteId: session.id,
-    metadata: { moduleId: session.moduleId, jour: session.jour, creneau: session.creneau },
+    entiteId: sessions[0].id,
+    metadata: {
+      moduleId: module.id,
+      type: input.type,
+      sectionKey: resolved.sectionKey,
+      jour: input.jour,
+      creneau: input.creneau,
+      recurrence: isWeekly ? 'hebdomadaire' : 'ponctuelle',
+      weeks: weeksCount,
+      seriesId,
+    },
   });
-  return session;
+
+  return attachSectionMetadata(sessions[0], resolved.maps);
 }
 
 export async function updateDraftSession(
@@ -347,62 +686,199 @@ export async function updateDraftSession(
   if (existing.statut !== 'brouillon') {
     throw new HttpError(409, 'EDT publié et verrouillé. Passez par un rattrapage ou un remplacement.');
   }
-
+  assertStudyDay(input.jour);
   if (input.creneau.debut >= input.creneau.fin) {
     throw new HttpError(422, 'Le créneau est invalide.');
   }
 
-  const [module, group, teacher, roomCheck] = await Promise.all([
+  const [module, resolved, teacher, roomCheck, booked] = await Promise.all([
     getModule(input.moduleId),
-    getGroup(input.groupeId),
+    resolveTargetGroupAndSection({
+      type: input.type,
+      groupeId: input.groupeId,
+      sectionKey: input.sectionKey,
+      department: actor.departement || existing.departement,
+    }),
     getTeacher(input.enseignantId),
     checkRoomAvailability(input.salleCode),
+    loadSemesterActiveSessions(input.semestre),
   ]);
   const room = roomCheck.room;
-  if (module.departement !== actor.departement || group.departement !== actor.departement) {
-    throw new HttpError(403, 'Module ou groupe hors de votre département.');
+
+  if (module.departement !== actor.departement) {
+    throw new HttpError(403, 'Module hors de votre département.');
   }
   if (teacher.profil !== 'A2' || teacher.departement !== actor.departement) {
     throw new HttpError(422, 'Enseignant hors de votre département.');
   }
 
-  const conflicts = await checkSessionConflicts(input, id);
-  if (conflicts.length) throw new HttpError(409, 'Créneau en conflit.', { conflicts });
+  const parsedSeries = parseWeeklySessionId(existing.id);
+  const updateSeries = input.scope === 'series' && Boolean(parsedSeries);
 
-  const patch = {
+  let targetSessions: Session[] = [existing];
+  if (updateSeries && parsedSeries) {
+    const prefix = `SEANCE-W-${parsedSeries.seriesId}-`;
+    const seriesDrafts = booked.filter(
+      (s) =>
+        s.id.startsWith(prefix) &&
+        s.statut === 'brouillon' &&
+        s.departement === existing.departement,
+    );
+    if (seriesDrafts.length > 0) {
+      targetSessions = seriesDrafts;
+    }
+  }
+
+  const deltaDays = diffDaysIso(existing.jour, input.jour);
+  const excludeIds = new Set(targetSessions.map((s) => s.id));
+  const plannedDates = targetSessions.map((s) => {
+    const shifted = s.id === existing.id ? input.jour : addDaysIso(s.jour, deltaDays);
+    assertStudyDay(shifted);
+    return { session: s, jour: shifted };
+  });
+
+  const allConflicts: Conflict[] = [];
+  for (const item of plannedDates) {
+    const conflicts = evaluateSessionConflicts({
+      candidate: {
+        type: input.type,
+        groupeId: resolved.group.id,
+        enseignantId: input.enseignantId,
+        salleCode: room.code,
+        jour: item.jour,
+        creneau: input.creneau,
+        sectionKey: resolved.sectionKey,
+      },
+      existing: booked,
+      groupSectionMap: resolved.maps.groupSectionMap,
+      excludeIds,
+    });
+    allConflicts.push(...conflicts);
+  }
+
+  if (allConflicts.length) {
+    const suggestions = buildSuggestionsFromBooked({
+      candidate: {
+        type: input.type,
+        groupeId: resolved.group.id,
+        enseignantId: input.enseignantId,
+        salleCode: room.code,
+        jour: input.jour,
+        creneau: input.creneau,
+        sectionKey: resolved.sectionKey,
+      },
+      booked,
+      groupSectionMap: resolved.maps.groupSectionMap,
+      excludeIds,
+      weeksCount: plannedDates.length,
+    });
+    throw new HttpError(409, 'Créneau en conflit.', {
+      conflicts: allConflicts.slice(0, 10),
+      suggestions,
+    });
+  }
+
+  const basePatch = {
     module_id: module.id,
     type: input.type,
-    groupe_id: group.id,
+    groupe_id: resolved.group.id,
     enseignant_id: input.enseignantId,
     salle_code: room.code,
-    jour: input.jour,
     heure_debut: input.creneau.debut,
     heure_fin: input.creneau.fin,
     semestre: input.semestre,
     departement: module.departement,
     faculte: module.faculte,
     module_intitule: module.intitule,
-    groupe_libelle: group.libelle,
+    groupe_libelle: resolved.displayGroupLabel,
     enseignant_nom: teacher.nom || 'Enseignant',
     salle_libelle: `${room.code} — ${room.batiment}`,
   };
-  const { data, error } = await supabase
-    .from('seances')
-    .update(patch)
-    .eq('id', id)
-    .eq('statut', 'brouillon')
-    .select('*')
-    .single();
-  if (error) throw new HttpError(500, error.message);
+
+  let primaryUpdated: Session | null = null;
+  for (const item of plannedDates) {
+    const { data, error } = await supabase
+      .from('seances')
+      .update({ ...basePatch, jour: item.jour })
+      .eq('id', item.session.id)
+      .eq('statut', 'brouillon')
+      .select('*')
+      .single();
+    if (error) throw new HttpError(500, error.message);
+    if (item.session.id === id) {
+      primaryUpdated = mapSession(data);
+    }
+  }
 
   await writeAudit({
     actor,
     action: 'SEANCE_MODIFIEE',
     entite: 'seance',
     entiteId: id,
-    metadata: { moduleId: module.id, jour: input.jour },
+    metadata: {
+      moduleId: module.id,
+      jour: input.jour,
+      scope: updateSeries ? 'series' : 'single',
+      updatedCount: plannedDates.length,
+    },
   });
-  return mapSession(data);
+
+  return attachSectionMetadata(primaryUpdated || (await getSession(id)), resolved.maps);
+}
+
+export async function deleteDraftSession(
+  id: string,
+  actor: AuthUser,
+  scope: 'single' | 'series' = 'single',
+): Promise<{ deleted: number; ids: string[] }> {
+  const existing = await getSession(id);
+  if (!canManageDepartment(actor, existing.departement)) {
+    throw new HttpError(403, 'Séance hors de votre département.');
+  }
+  if (existing.statut !== 'brouillon') {
+    throw new HttpError(
+      409,
+      'Seules les séances en brouillon peuvent être supprimées. Utilisez le rattrapage ou l’annulation pour une séance publiée.',
+    );
+  }
+
+  const parsedSeries = parseWeeklySessionId(existing.id);
+  let targetIds = [existing.id];
+
+  if (scope === 'series' && parsedSeries) {
+    const { data, error } = await supabase
+      .from('seances')
+      .select('id')
+      .eq('departement', existing.departement)
+      .eq('statut', 'brouillon')
+      .like('id', `SEANCE-W-${parsedSeries.seriesId}-%`);
+    if (error) throw new HttpError(500, error.message);
+    const foundIds = (data || []).map((row) => String(row.id));
+    if (foundIds.length > 0) targetIds = foundIds;
+  }
+
+  const { error: deleteError } = await supabase
+    .from('seances')
+    .delete()
+    .in('id', targetIds)
+    .eq('statut', 'brouillon');
+  if (deleteError) throw new HttpError(500, deleteError.message);
+
+  await writeAudit({
+    actor,
+    action: 'SEANCE_SUPPRIMEE',
+    entite: 'seance',
+    entiteId: id,
+    metadata: {
+      scope: scope === 'series' && parsedSeries ? 'series' : 'single',
+      seriesId: parsedSeries?.seriesId,
+      deleted: targetIds.length,
+      moduleId: existing.moduleId,
+      jour: existing.jour,
+    },
+  });
+
+  return { deleted: targetIds.length, ids: targetIds };
 }
 
 export async function publishTimetable(
@@ -413,13 +889,17 @@ export async function publishTimetable(
     throw new HttpError(403, 'Seul le chef de département peut publier l’EDT.');
   }
 
-  const { data: draftRows, error } = await supabase
-    .from('seances')
-    .select('*')
-    .eq('departement', actor.departement)
-    .eq('semestre', semestre)
-    .eq('statut', 'brouillon')
-    .is('replaces_seance_id', null);
+  const [{ data: draftRows, error }, activeSessions, maps] = await Promise.all([
+    supabase
+      .from('seances')
+      .select('*')
+      .eq('departement', actor.departement)
+      .eq('semestre', semestre)
+      .eq('statut', 'brouillon')
+      .is('replaces_seance_id', null),
+    loadSemesterActiveSessions(semestre),
+    loadGroupSectionMaps(),
+  ]);
   if (error) throw new HttpError(500, error.message);
 
   const drafts = (draftRows || []).map(mapSession);
@@ -427,26 +907,37 @@ export async function publishTimetable(
     throw new HttpError(400, 'Aucune séance en brouillon à publier.');
   }
 
+  const roomStatusCache = new Map<string, Room>();
   for (const session of drafts) {
-    const conflicts = await checkSessionConflicts(
-      {
-        moduleId: session.moduleId,
+    if (!isStudyDayIso(session.jour)) {
+      throw new HttpError(
+        409,
+        `Publication bloquée : la séance « ${session.moduleIntitule} » du ${session.jour} tombe en dehors des jours d’étude (dimanche–jeudi).`,
+      );
+    }
+    const conflicts = evaluateSessionConflicts({
+      candidate: {
         type: session.type,
         groupeId: session.groupeId,
         enseignantId: session.enseignantId,
         salleCode: session.salleCode,
         jour: session.jour,
         creneau: session.creneau,
-        semestre: session.semestre,
       },
-      session.id,
-    );
+      existing: activeSessions,
+      groupSectionMap: maps.groupSectionMap,
+      excludeIds: new Set([session.id]),
+    });
     if (conflicts.length) {
       throw new HttpError(409, `Publication bloquée : conflit sur la séance ${session.id}.`, {
         conflicts,
       });
     }
-    const room = await getRoom(session.salleCode);
+    let room = roomStatusCache.get(session.salleCode);
+    if (!room) {
+      room = await getRoom(session.salleCode);
+      roomStatusCache.set(session.salleCode, room);
+    }
     if (room.statut === 'maintenance') {
       throw new HttpError(409, `Publication bloquée : ${room.code} est en maintenance.`);
     }
@@ -462,24 +953,53 @@ export async function publishTimetable(
     );
   if (updateError) throw new HttpError(500, updateError.message);
 
+  // Deduplicate notifications by recipient & series (or session) so weekly series don't spam users.
+  const audienceCache = new Map<string, Group>();
+  const notifiedStudents = new Set<string>();
+  const notifiedTeachers = new Set<string>();
+
   for (const session of drafts) {
-    const group = await getGroup(session.groupeId);
+    const parsed = parseWeeklySessionId(session.id);
+    const dedupScope = parsed ? `series:${parsed.seriesId}` : `session:${session.id}`;
+    const audienceKey = `${session.type}:${session.groupeId}`;
+    let audienceGroup = audienceCache.get(audienceKey);
+    if (!audienceGroup) {
+      audienceGroup = await getSessionAudienceGroup(session);
+      audienceCache.set(audienceKey, audienceGroup);
+    }
+
+    const labelWhen = parsed
+      ? `chaque semaine (${session.creneau.debut}–${session.creneau.fin})`
+      : `du ${session.jour} (${session.creneau.debut})`;
+
+    const studentTargets = audienceGroup.etudiants.filter((student) => {
+      const key = `${student.id}:${dedupScope}`;
+      if (notifiedStudents.has(key)) return false;
+      notifiedStudents.add(key);
+      return true;
+    });
+
     await Promise.all(
-      group.etudiants.map((student) =>
+      studentTargets.map((student) =>
         notifyUser(student.id, {
           type: 'edt_publie',
           titre: 'Emploi du temps publié',
-          message: `Votre séance « ${session.moduleIntitule} » du ${session.jour} (${session.creneau.debut}) est publiée.`,
+          message: `Séance « ${session.moduleIntitule} » (${session.type}) ${labelWhen} publiée.`,
           lien: '/emploi-du-temps',
         }),
       ),
     );
-    await notifyUser(session.enseignantId, {
-      type: 'edt_publie',
-      titre: 'Emploi du temps publié',
-      message: `Votre séance « ${session.moduleIntitule} » du ${session.jour} est publiée.`,
-      lien: '/emploi-du-temps',
-    });
+
+    const teacherKey = `${session.enseignantId}:${dedupScope}`;
+    if (!notifiedTeachers.has(teacherKey)) {
+      notifiedTeachers.add(teacherKey);
+      await notifyUser(session.enseignantId, {
+        type: 'edt_publie',
+        titre: 'Emploi du temps publié',
+        message: `Votre séance « ${session.moduleIntitule} » (${session.type}) ${labelWhen} est publiée.`,
+        lien: '/emploi-du-temps',
+      });
+    }
   }
 
   await writeAudit({
@@ -520,17 +1040,21 @@ export async function proposeRattrapage(params: {
   const isTeacherOwner = actor.role === 'A2' && actor.uid === original.enseignantId;
   const isN1Dept = actor.role === 'N1' && actor.departement === original.departement;
   if (!isTeacherOwner && !isN1Dept) {
-    throw new HttpError(403, 'Seul l’enseignant titulaire ou le chef de département peut proposer un rattrapage.');
+    throw new HttpError(
+      403,
+      'Seul l’enseignant titulaire ou le chef de département peut proposer un rattrapage.',
+    );
   }
   if (original.statut === 'brouillon' || original.statut === 'annulee') {
     throw new HttpError(409, 'Le rattrapage doit porter sur une séance publiée.');
   }
+  assertStudyDay(jour);
   if (creneau.debut >= creneau.fin) {
     throw new HttpError(422, 'Le créneau proposé est invalide.');
   }
 
   const roomCheck = await checkRoomAvailability(salleCode);
-  const candidate: SessionInput = {
+  const candidate = {
     moduleId: original.moduleId,
     type: original.type,
     groupeId: original.groupeId,
@@ -629,7 +1153,15 @@ export async function listRattrapages(actor: AuthUser): Promise<RattrapageReques
   if (actor.role === 'A1') {
     const ids = actor.groupeIds || [];
     if (!ids.length) return [];
-    query = query.in('groupe_id', ids).eq('statut', 'rattrapage');
+    const maps = await loadGroupSectionMaps();
+    const expanded = new Set<string>(ids);
+    for (const gid of ids) {
+      const info = maps.groupSectionMap.get(gid);
+      if (info) {
+        for (const sg of maps.sectionGroupIds.get(info.sectionKey) || []) expanded.add(sg);
+      }
+    }
+    query = query.in('groupe_id', [...expanded]).eq('statut', 'rattrapage');
   } else if (actor.role === 'A2') {
     query = query.eq('enseignant_id', actor.uid);
   } else if (actor.role === 'N1') {
@@ -640,7 +1172,11 @@ export async function listRattrapages(actor: AuthUser): Promise<RattrapageReques
 
   const { data: rows, error } = await query;
   if (error) throw new HttpError(500, error.message);
-  const sessions = (rows || []).map(mapSession);
+  let sessions = (rows || []).map(mapSession);
+  if (actor.role === 'A1') {
+    const ids = new Set(actor.groupeIds || []);
+    sessions = sessions.filter((s) => s.type === 'CM' || ids.has(s.groupeId));
+  }
   if (!sessions.length) return [];
 
   const ids = sessions.map((s) => s.id);
@@ -733,10 +1269,10 @@ export async function decideRattrapage(params: {
 
   const now = new Date().toISOString();
   if (decision === 'confirmee') {
+    assertStudyDay(proposed.jour);
     await checkRoomAvailability(proposed.salleCode);
     const conflicts = await checkSessionConflicts(
       {
-        moduleId: proposed.moduleId,
         type: proposed.type,
         groupeId: proposed.groupeId,
         enseignantId: proposed.enseignantId,
@@ -758,14 +1294,13 @@ export async function decideRattrapage(params: {
       .eq('statut', 'brouillon');
     if (updError) throw new HttpError(500, updError.message);
 
-    // Mark original session as replaced/cancelled so rate calculations stay accurate.
     await supabase
       .from('seances')
       .update({ statut: 'annulee' })
       .eq('id', proposed.replacesSeanceId)
       .eq('statut', 'publiee');
 
-    const group = await getGroup(proposed.groupeId);
+    const group = await getSessionAudienceGroup(proposed);
     await Promise.all([
       ...group.etudiants.map((student) =>
         notifyUser(student.id, {

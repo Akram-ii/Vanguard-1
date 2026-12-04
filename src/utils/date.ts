@@ -1,3 +1,7 @@
+import { isStudyDayIso, nextStudyDayIso } from '../../shared/timetable';
+
+export { isStudyDayIso, nextStudyDayIso };
+
 export function isoDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -20,6 +24,22 @@ export function mondayOf(date: Date): Date {
   const day = copy.getDay() || 7;
   copy.setDate(copy.getDate() - day + 1);
   return copy;
+}
+
+export function sundayOf(date: Date): Date {
+  const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  copy.setDate(copy.getDate() - copy.getDay());
+  return copy;
+}
+
+/**
+ * Returns the Sunday starting the active study week (Sun–Thu).
+ * On Friday (5) or Saturday (6), defaults to the upcoming Sunday.
+ */
+export function studyWeekStart(date: Date): Date {
+  const sun = sundayOf(date);
+  const day = date.getDay();
+  return day === 5 || day === 6 ? addDays(sun, 7) : sun;
 }
 
 export function parseIso(value: string): Date {
@@ -56,7 +76,7 @@ export function isInRange(value: string, start: Date, end: Date): boolean {
 }
 
 export function weekLabel(start: Date): string {
-  const end = addDays(start, 6);
+  const end = addDays(start, 4);
   return `${new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' }).format(start)} — ${new Intl.DateTimeFormat(
     'fr-FR',
     { day: '2-digit', month: 'short', year: 'numeric' },

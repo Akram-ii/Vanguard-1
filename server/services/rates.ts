@@ -22,6 +22,7 @@ import { canManageDepartment } from '../rbac.js';
 import { HttpError, sessionEnd } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
+import { getSectionGroupIdsForGroup } from './sessions.js';
 
 async function getModuleOrNull(moduleId: string): Promise<Module | null> {
   const { data } = await supabase
@@ -66,13 +67,14 @@ export async function computeRateSummary(
     };
   }
 
+  const sectionGroupIds = await getSectionGroupIdsForGroup(resolvedGroup);
   const [{ data: sessionsRows }, { data: presencesRows }, { data: justificationsRows }] =
     await Promise.all([
       supabase
         .from('seances')
         .select('*')
         .eq('module_id', moduleId)
-        .eq('groupe_id', resolvedGroup),
+        .in('groupe_id', sectionGroupIds),
       supabase
         .from('presences')
         .select('*')
@@ -91,6 +93,7 @@ export async function computeRateSummary(
       .map(mapSession)
       .filter(
         (session) =>
+          (session.type === 'CM' || session.groupeId === resolvedGroup) &&
           (session.statut === 'publiee' || session.statut === 'rattrapage') &&
           (sessionEnd(session) <= now || Boolean(session.appelClosAt)),
       )
@@ -320,19 +323,17 @@ export async function getGroupAttendanceReport(
     if (!mod) throw new HttpError(404, 'Module introuvable.');
   }
 
-  let sessionQuery = supabase.from('seances').select('*').eq('groupe_id', groupId);
-  let presenceQuery = supabase.from('presences').select('*').eq('groupe_id', groupId);
+  const sectionGroupIds = await getSectionGroupIdsForGroup(groupId);
+  let sessionQuery = supabase.from('seances').select('*').in('groupe_id', sectionGroupIds);
   let justQuery = supabase.from('justificatifs').select('*').eq('statut', 'accepte');
 
   if (moduleId) {
     sessionQuery = sessionQuery.eq('module_id', moduleId);
-    presenceQuery = presenceQuery.eq('module_id', moduleId);
     justQuery = justQuery.eq('module_id', moduleId);
   }
 
-  const [{ data: sessionRows }, { data: presenceRows }, { data: justRows }] = await Promise.all([
+  const [{ data: sessionRows }, { data: justRows }] = await Promise.all([
     sessionQuery,
-    presenceQuery,
     justQuery,
   ]);
 
@@ -341,11 +342,23 @@ export async function getGroupAttendanceReport(
     .map(mapSession)
     .filter(
       (s) =>
+        (s.type === 'CM' || s.groupeId === groupId) &&
         (s.statut === 'publiee' || s.statut === 'rattrapage') &&
         (sessionEnd(s) <= now || Boolean(s.appelClosAt)),
     );
   const heldIds = new Set(heldSessions.map((s) => s.id));
   const acceptedPresenceIds = new Set((justRows || []).map((r) => String(r.presence_id)));
+
+  let presenceRows: Record<string, unknown>[] = [];
+  if (heldIds.size > 0) {
+    let presenceQuery = supabase
+      .from('presences')
+      .select('*')
+      .in('seance_id', [...heldIds]);
+    if (moduleId) presenceQuery = presenceQuery.eq('module_id', moduleId);
+    const { data } = await presenceQuery;
+    presenceRows = data || [];
+  }
 
   const byStudent = new Map<string, Presence[]>();
   for (const row of presenceRows || []) {

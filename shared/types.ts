@@ -77,6 +77,12 @@ export interface Session {
   publishedAt?: string;
   replacesSeanceId?: string;
   appelClosAt?: string;
+  section?: string;
+  sectionKey?: string;
+  sectionLabel?: string;
+  sectionGroupIds?: string[];
+  isWeekly?: boolean;
+  seriesId?: string;
 }
 
 export interface Presence {

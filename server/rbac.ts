@@ -29,7 +29,17 @@ export function canReadSession(user: AuthUser, session: Session): boolean {
   if (user.role === 'N2') return user.faculte === session.faculte;
   if (user.role === 'N1') return user.departement === session.departement;
   if (user.role === 'A2') return user.uid === session.enseignantId;
-  if (user.role === 'A1') return (user.groupeIds || []).includes(session.groupeId);
+  if (user.role === 'A1') {
+    const groupIds = user.groupeIds || [];
+    if (groupIds.includes(session.groupeId)) return true;
+    if (
+      session.type === 'CM' &&
+      session.sectionGroupIds?.some((id) => groupIds.includes(id))
+    ) {
+      return true;
+    }
+    return false;
+  }
   return false;
 }
 

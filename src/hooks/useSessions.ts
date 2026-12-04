@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '../../shared/types';
+import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { SEMESTER } from '../constants';
-import { mapSessionRow, supabase } from '../supabase';
+import { supabase } from '../supabase';
 
 export function useSessions() {
   const { claims, user, loading: authLoading } = useAuth();
@@ -50,34 +51,19 @@ export function useSessions() {
 
     const fetchSessions = async (silent = false) => {
       if (!silent) setLoading(true);
-      let query = supabase
-        .from('seances')
-        .select('*')
-        .eq('semestre', SEMESTER)
-        .order('jour', { ascending: true })
-        .order('heure_debut', { ascending: true });
-
-      if (claims.role === 'A1') {
-        query = query.in('groupe_id', claims.groupeIds || []).neq('statut', 'brouillon');
-      } else if (claims.role === 'A2') {
-        query = query.eq('enseignant_id', user.uid).neq('statut', 'brouillon');
-      } else if (claims.role === 'N1' && claims.departement) {
-        query = query.eq('departement', claims.departement);
-      } else if (claims.role === 'N2' && claims.faculte) {
-        query = query.eq('faculte', claims.faculte).neq('statut', 'brouillon');
-      } else if (claims.role === 'A3' || claims.role === 'N3') {
-        query = query.neq('statut', 'brouillon');
-      }
-
-      const { data, error: fetchError } = await query;
-      if (cancelled) return;
-      if (fetchError) {
-        setError(fetchError.message);
-      } else {
+      try {
+        const data = await apiFetch<Session[]>(
+          `/sessions?semestre=${encodeURIComponent(SEMESTER)}`,
+        );
+        if (cancelled) return;
         setError(null);
-        setSessions((data || []).map((row) => mapSessionRow(row)));
+        setSessions(data);
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Emploi du temps indisponible.');
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
     };
 
     refetchRef.current = () => {

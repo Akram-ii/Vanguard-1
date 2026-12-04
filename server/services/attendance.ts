@@ -14,7 +14,11 @@ import { HttpError } from '../utils.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
 import { checkThresholdForStudent } from './rates.js';
-import { getGroup, getModule, getSession } from './sessions.js';
+import {
+  getModule,
+  getSession,
+  getSessionAudienceGroup,
+} from './sessions.js';
 
 export interface RosterStudent {
   id: string;
@@ -30,7 +34,7 @@ export async function getRoster(
   if (!canReadSession(actor, session)) {
     throw new HttpError(403, 'Accès à cette séance non autorisé.');
   }
-  const group = await getGroup(session.groupeId);
+  const group = await getSessionAudienceGroup(session);
   const { data: presenceRows, error } = await supabase
     .from('presences')
     .select('*')
@@ -69,7 +73,7 @@ export async function saveAttendance(
   if (session.appelClosAt) {
     throw new HttpError(409, 'L’appel est clôturé : les présences ne sont plus modifiables.');
   }
-  const group = await getGroup(session.groupeId);
+  const group = await getSessionAudienceGroup(session);
   const allowed = new Set(group.etudiants.map((student) => student.id));
   const seen = new Set<string>();
   for (const record of records) {
@@ -147,7 +151,7 @@ export async function closeAttendance(
   if (session.appelClosAt) {
     throw new HttpError(409, 'L’appel est déjà clôturé.');
   }
-  const group = await getGroup(session.groupeId);
+  const group = await getSessionAudienceGroup(session);
   const { data: presenceRows, error: fetchError } = await supabase
     .from('presences')
     .select('*')
@@ -265,11 +269,11 @@ export async function submitJustification(params: {
     throw new HttpError(409, 'Un justificatif est déjà en attente ou accepté pour cette absence.');
   }
 
-  const [session, module, group] = await Promise.all([
+  const [session, module] = await Promise.all([
     getSession(presence.seanceId),
     getModule(presence.moduleId),
-    getGroup(presence.groupeId),
   ]);
+  const group = await getSessionAudienceGroup(session);
   const student = group.etudiants.find((s) => s.id === actor.uid);
   const now = new Date().toISOString();
   const justification: Justification = {

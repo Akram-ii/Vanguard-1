@@ -13,7 +13,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts"
+    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

@@ -65,12 +65,13 @@ export const openapi = {
       Conflit: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['enseignant', 'salle', 'groupe'] },
+          type: { type: 'string', enum: ['enseignant', 'salle', 'section', 'groupe'] },
           message: { type: 'string' },
           seanceId: { type: 'string' },
           moduleIntitule: { type: 'string' },
           salleCode: { type: 'string' },
           creneau: { $ref: '#/components/schemas/Creneau' },
+          jour: { type: 'string' },
         },
       },
       Creneau: {
@@ -86,7 +87,6 @@ export const openapi = {
         required: [
           'moduleId',
           'type',
-          'groupeId',
           'enseignantId',
           'salleCode',
           'jour',
@@ -97,11 +97,15 @@ export const openapi = {
           moduleId: { type: 'string', example: 'M1' },
           type: { type: 'string', enum: ['CM', 'TD', 'TP'] },
           groupeId: { type: 'string', example: 'G1' },
+          sectionKey: { type: 'string' },
           enseignantId: { type: 'string', example: 'ENS-01' },
           salleCode: { type: 'string', example: 'A101' },
-          jour: { type: 'string', example: '2026-12-03' },
+          jour: { type: 'string', example: '2026-12-06' },
           creneau: { $ref: '#/components/schemas/Creneau' },
           semestre: { type: 'string', example: '2026-S1' },
+          recurrence: { type: 'string', enum: ['hebdomadaire', 'ponctuelle'] },
+          weeks: { type: 'integer', minimum: 1, maximum: 24 },
+          scope: { type: 'string', enum: ['single', 'series'] },
         },
       },
       Seance: {
@@ -507,6 +511,24 @@ export const openapi = {
           '403': errorResponse,
           '409': { ...errorResponse, description: 'Séance publiée/verrouillée ou créneau en conflit' },
           '422': errorResponse,
+        },
+      },
+      delete: {
+        tags: ['Emploi du temps'],
+        summary: 'Supprimer une séance ou série en brouillon (N1)',
+        parameters: [
+          pathId('id', 'Identifiant de la séance'),
+          {
+            name: 'scope',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['single', 'series'], default: 'single' },
+          },
+        ],
+        responses: {
+          '200': jsonResponse('Brouillon supprimé'),
+          '403': errorResponse,
+          '409': { ...errorResponse, description: 'Séance déjà publiée' },
         },
       },
     },

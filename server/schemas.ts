@@ -1,18 +1,27 @@
 import { z } from 'zod';
 
-export const sessionInputSchema = z.object({
-  moduleId: z.string().min(1),
-  type: z.enum(['CM', 'TD', 'TP']),
-  groupeId: z.string().min(1),
-  enseignantId: z.string().min(1),
-  salleCode: z.string().min(1),
-  jour: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format YYYY-MM-DD.'),
-  creneau: z.object({
-    debut: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de début invalide.'),
-    fin: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de fin invalide.'),
-  }),
-  semestre: z.string().min(1),
-});
+export const sessionInputSchema = z
+  .object({
+    moduleId: z.string().min(1),
+    type: z.enum(['CM', 'TD', 'TP']),
+    groupeId: z.string().optional().default(''),
+    sectionKey: z.string().optional(),
+    enseignantId: z.string().min(1),
+    salleCode: z.string().min(1),
+    jour: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format YYYY-MM-DD.'),
+    creneau: z.object({
+      debut: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de début invalide.'),
+      fin: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de fin invalide.'),
+    }),
+    semestre: z.string().min(1),
+    recurrence: z.enum(['hebdomadaire', 'ponctuelle']).optional().default('ponctuelle'),
+    weeks: z.number().int().min(1).max(24).optional().default(14),
+    scope: z.enum(['single', 'series']).optional().default('single'),
+  })
+  .refine((data) => Boolean(data.groupeId || (data.type === 'CM' && data.sectionKey)), {
+    message: 'Groupe ou section obligatoire.',
+    path: ['groupeId'],
+  });
 
 export const attendanceSchema = z.object({
   records: z

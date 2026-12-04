@@ -1,8 +1,10 @@
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/Edit';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import PlaceOutlinedIcon from '@mui/icons-material/PlaceOutlined';
+import RepeatIcon from '@mui/icons-material/Repeat';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -12,41 +14,64 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { Link as RouterLink } from 'react-router-dom';
 import type { Role, Session } from '../../shared/types';
-import { formatShortDate } from '../utils/date';
+import { formatShortDate, weekdayName } from '../utils/date';
 import { StatusChip } from './StatusChip';
 
 export function SessionCard({
   session,
   role,
+  weeklyCount,
   onEditDraft,
+  onDeleteDraft,
   onProposeRattrapage,
 }: {
   session: Session;
   role: Role;
+  weeklyCount?: number;
   onEditDraft?: (session: Session) => void;
+  onDeleteDraft?: (session: Session) => void;
   onProposeRattrapage?: (session: Session) => void;
 }) {
   const canCall = role === 'A2' && session.statut !== 'annulee';
   const canProposeRattrapage =
     role === 'A2' && session.statut === 'publiee' && Boolean(onProposeRattrapage);
   const canEditDraft = role === 'N1' && session.statut === 'brouillon' && Boolean(onEditDraft);
+  const canDeleteDraft = role === 'N1' && session.statut === 'brouillon' && Boolean(onDeleteDraft);
   const canInspectRoster =
     (role === 'N1' || role === 'N2' || role === 'N3') &&
     (session.statut === 'publiee' || session.statut === 'rattrapage');
+
+  const dateLabel = weeklyCount
+    ? `Chaque ${weekdayName(session.jour)} · ${weeklyCount} sem.`
+    : formatShortDate(session.jour);
 
   return (
     <Card sx={{ height: '100%' }}>
       <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, height: '100%' }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
           <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-            {formatShortDate(session.jour)}
+            {dateLabel}
           </Typography>
           <StatusChip value={session.statut} />
         </Stack>
         <Typography variant="h3">{session.moduleIntitule}</Typography>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          <Chip label={session.type} size="small" color="secondary" variant="outlined" />
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+          <Chip
+            label={session.type === 'CM' ? 'CM · Section' : session.type}
+            size="small"
+            color="secondary"
+            variant="outlined"
+          />
           <Chip label={session.groupeLibelle} size="small" variant="outlined" />
+          {session.isWeekly && (
+            <Chip
+              icon={<RepeatIcon />}
+              label="Hebdo"
+              size="small"
+              variant="outlined"
+              color="primary"
+            />
+          )}
         </Stack>
         <Stack spacing={0.75} sx={{ color: 'text.secondary', flex: 1 }}>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -64,7 +89,7 @@ export function SessionCard({
             <Typography variant="body2">{session.salleLibelle}</Typography>
           </Stack>
         </Stack>
-        {(canCall || canProposeRattrapage || canEditDraft || canInspectRoster) && (
+        {(canCall || canProposeRattrapage || canEditDraft || canDeleteDraft || canInspectRoster) && (
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap className="no-print">
             {canCall && (
               <Button
@@ -94,9 +119,21 @@ export function SessionCard({
                 size="small"
                 startIcon={<EditIcon />}
                 onClick={() => onEditDraft?.(session)}
-                fullWidth
+                sx={{ flex: 1 }}
               >
-                Modifier le brouillon
+                Modifier
+              </Button>
+            )}
+            {canDeleteDraft && (
+              <Button
+                variant="outlined"
+                size="small"
+                color="error"
+                startIcon={<DeleteOutlineIcon />}
+                onClick={() => onDeleteDraft?.(session)}
+                sx={{ flex: canEditDraft ? undefined : 1 }}
+              >
+                Supprimer
               </Button>
             )}
             {canInspectRoster && (

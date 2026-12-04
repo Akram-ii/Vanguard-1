@@ -7,7 +7,7 @@ import { buildPublicBaseUrl, getPreferredLanIpv4 } from '../network.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
 import { getQrTtlSeconds, issueSignedToken, verifySignedToken } from './qrToken.js';
-import { getSession } from './sessions.js';
+import { getSectionGroupIdsForGroup, getSession } from './sessions.js';
 
 const WINDOW_MINUTES = Number(process.env.QR_SCAN_WINDOW_MINUTES || 15);
 const ENFORCE_WINDOW = process.env.QR_ENFORCE_WINDOW === 'true';
@@ -94,7 +94,13 @@ export async function scanQr(
   if (session.appelClosAt) {
     throw new HttpError(409, 'L’appel est déjà clôturé pour cette séance.');
   }
-  if (!(actor.groupeIds || []).includes(session.groupeId)) {
+  const actorGroups = actor.groupeIds || [];
+  let inAudience = actorGroups.includes(session.groupeId);
+  if (!inAudience && session.type === 'CM') {
+    const sectionGroups = await getSectionGroupIdsForGroup(session.groupeId);
+    inAudience = sectionGroups.some((id) => actorGroups.includes(id));
+  }
+  if (!inAudience) {
     throw new HttpError(403, 'Vous n’êtes pas inscrit au groupe de cette séance.');
   }
   assertScanWindow(session);

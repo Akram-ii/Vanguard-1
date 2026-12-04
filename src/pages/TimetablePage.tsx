@@ -23,15 +23,22 @@ import CheckIcon from '@mui/icons-material/Check';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import PublishIcon from '@mui/icons-material/Publish';
 import type {
+  Group,
   RattrapageRequest,
   Room,
   Session,
   SystemResilienceStatus,
   TimeSlot,
 } from '../../shared/types';
+import {
+  buildSectionsCatalog,
+  getWeekdayFromIso,
+  STUDY_WEEKDAYS,
+} from '../../shared/timetable';
 import { apiFetch, ApiError } from '../api';
 import html2pdf from 'html2pdf.js';
 import { useAuth } from '../auth/AuthProvider';
@@ -45,7 +52,15 @@ import { SEMESTER } from '../constants';
 import { brand } from '../theme';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useSessions } from '../hooks/useSessions';
-import { addDays, formatLongDate, formatMonth, isoDate, mondayOf, weekLabel } from '../utils/date';
+import {
+  addDays,
+  formatLongDate,
+  isStudyDayIso,
+  isoDate,
+  nextStudyDayIso,
+  studyWeekStart,
+  weekLabel,
+} from '../utils/date';
 import { downloadTimetableIcs } from '../utils/export';
 
 function groupByDay(sessions: Session[]): Map<string, Session[]> {
@@ -67,8 +82,8 @@ async function buildTimetableTableHtml(sessions: Session[]): Promise<string> {
     return a.creneau.debut.localeCompare(b.creneau.debut);
   });
 
-  const header = ['Date', 'Créneau', 'Module', 'Type', 'Groupe', 'Enseignant', 'Salle', 'Statut'];
-  const rows = sorted.map((s, index) => [
+  const header = ['Date', 'Créneau', 'Module', 'Type', 'Section / Groupe', 'Enseignant', 'Salle', 'Statut'];
+  const rows = sorted.map((s) => [
     s.jour,
     `${s.creneau.debut} – ${s.creneau.fin}`,
     s.moduleIntitule,
@@ -128,9 +143,11 @@ export function TimetablePage() {
   const { role } = useAuth();
   const { sessions, loading, error, refetch } = useSessions();
   const [view, setView] = useState<'semaine' | 'semestre'>('semaine');
-  const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()));
+  const [weekStart, setWeekStart] = useState(() => studyWeekStart(new Date()));
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<Session | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [snackbar, setSnackbar] = useState<{
     message: string;
@@ -139,6 +156,9 @@ export function TimetablePage() {
 
   const [rattrapages, setRattrapages] = useState<RattrapageRequest[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedSectionKey, setSelectedSectionKey] = useState<string>('all');
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [resilience, setResilience] = useState<SystemResilienceStatus>({
     r13Degraded: false,
     progresDegraded: false,
@@ -159,11 +179,12 @@ export function TimetablePage() {
       const [rattList, resStatus, catalog] = await Promise.all([
         apiFetch<RattrapageRequest[]>('/rattrapages'),
         apiFetch<SystemResilienceStatus>('/mock/resilience'),
-        apiFetch<{ rooms: Room[] }>('/catalog'),
+        apiFetch<{ rooms: Room[]; groups: Group[] }>('/catalog'),
       ]);
       setRattrapages(rattList);
       setResilience(resStatus);
       setRooms(catalog.rooms || []);
+      setGroups(catalog.groups || []);
     } catch {
       // Keep page functional even if auxiliary data fails.
     }
@@ -177,42 +198,98 @@ export function TimetablePage() {
     void loadExtras();
   });
 
-  const handleMoveSession = useCallback(async (session: Session, jour: string, creneau: TimeSlot) => {
-    try {
-      const payload = {
-        moduleId: session.moduleId,
-        type: session.type,
-        groupeId: session.groupeId,
-        enseignantId: session.enseignantId,
-        salleCode: session.salleCode,
-        jour: jour,
-        creneau: { debut: creneau.debut, fin: creneau.fin },
-        semestre: session.semestre,
-      };
-      await apiFetch(`/sessions/${session.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-      void refetch();
-      setSnackbar({
-        message: 'Séance déplacée avec succès.',
-        severity: 'success',
-      });
-    } catch (err) {
-      const message =
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
+  const sections = useMemo(() => buildSectionsCatalog(groups), [groups]);
+  const activeSection = useMemo(
+    () => sections.find((s) => s.key === selectedSectionKey) || null,
+    [sections, selectedSectionKey],
+  );
+  const availableGroups = useMemo(
+    () => (activeSection ? activeSection.groups : groups),
+    [activeSection, groups],
+  );
+
+  const handleMoveSession = useCallback(
+    async (session: Session, jour: string, creneau: TimeSlot) => {
+      try {
+        const payload = {
+          moduleId: session.moduleId,
+          type: session.type,
+          groupeId: session.type === 'CM' ? '' : session.groupeId,
+          sectionKey: session.sectionKey,
+          enseignantId: session.enseignantId,
+          salleCode: session.salleCode,
+          jour,
+          creneau: { debut: creneau.debut, fin: creneau.fin },
+          semestre: session.semestre,
+          scope: session.isWeekly ? 'series' : 'single',
+        };
+        await apiFetch(`/sessions/${session.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        refetch();
+        setSnackbar({
+          message: session.isWeekly
+            ? 'Créneau hebdomadaire déplacé pour toute la série.'
+            : 'Séance déplacée avec succès.',
+          severity: 'success',
+        });
+      } catch (err) {
+        const message =
+          err instanceof ApiError
             ? err.message
-            : 'Impossible de déplacer la séance.';
-      setSnackbar({ message, severity: 'error' });
-    }
-  }, [refetch]);
+            : err instanceof Error
+              ? err.message
+              : 'Impossible de déplacer la séance.';
+        setSnackbar({ message, severity: 'error' });
+      }
+    },
+    [refetch],
+  );
+
+  const handleConfirmDeleteDraft = useCallback(
+    async (scope: 'single' | 'series') => {
+      if (!deleteTarget) return;
+      setDeleting(true);
+      try {
+        const result = await apiFetch<{ deleted: number }>(
+          `/sessions/${deleteTarget.id}?scope=${scope}`,
+          { method: 'DELETE' },
+        );
+        setDeleteTarget(null);
+        refetch();
+        setSnackbar({
+          message:
+            result.deleted > 1
+              ? `${result.deleted} séances en brouillon supprimées.`
+              : 'Brouillon supprimé.',
+          severity: 'success',
+        });
+      } catch (err) {
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : 'Suppression impossible.';
+        setSnackbar({ message, severity: 'error' });
+      } finally {
+        setDeleting(false);
+      }
+    },
+    [deleteTarget, refetch],
+  );
 
   const regularDrafts = sessions.filter(
     (session) => session.statut === 'brouillon' && !session.replacesSeanceId,
   );
   const draftCount = regularDrafts.length;
+  const draftSlotCount = useMemo(() => {
+    const keys = new Set(
+      regularDrafts.map((s) => (s.seriesId ? `series:${s.seriesId}` : s.id)),
+    );
+    return keys.size;
+  }, [regularDrafts]);
 
   const visibleSessions = useMemo(
     () =>
@@ -222,18 +299,74 @@ export function TimetablePage() {
     [sessions],
   );
 
+  const scopedSessions = useMemo(() => {
+    return visibleSessions.filter((session) => {
+      if (selectedSectionKey !== 'all') {
+        const matchesSection =
+          session.sectionKey === selectedSectionKey ||
+          activeSection?.groups.some((g) => g.id === session.groupeId);
+        if (!matchesSection) return false;
+      }
+      if (selectedGroupId !== 'all') {
+        const groupObj = groups.find((g) => g.id === selectedGroupId);
+        const matchesGroup = session.groupeId === selectedGroupId;
+        const matchesSectionCm =
+          session.type === 'CM' &&
+          (session.sectionGroupIds?.includes(selectedGroupId) ||
+            (groupObj && session.section === groupObj.section && session.departement === groupObj.departement));
+        if (!matchesGroup && !matchesSectionCm) return false;
+      }
+      return true;
+    });
+  }, [visibleSessions, selectedSectionKey, selectedGroupId, activeSection, groups]);
+
   const filtered = useMemo(() => {
-    if (view === 'semestre') return visibleSessions;
+    if (view === 'semestre') return scopedSessions;
     const start = isoDate(weekStart);
-    const end = isoDate(addDays(weekStart, 6));
-    return visibleSessions.filter((session) => session.jour >= start && session.jour <= end);
-  }, [visibleSessions, view, weekStart]);
+    const end = isoDate(addDays(weekStart, 4));
+    return scopedSessions.filter((session) => session.jour >= start && session.jour <= end);
+  }, [scopedSessions, view, weekStart]);
 
   const grouped = useMemo(() => groupByDay(filtered), [filtered]);
+  // Study days: Sunday (0) through Thursday (4) — no Friday or Saturday.
   const days = useMemo(
-    () => Array.from({ length: 7 }, (_, index) => isoDate(addDays(weekStart, index))),
+    () => Array.from({ length: 5 }, (_, index) => isoDate(addDays(weekStart, index))),
     [weekStart],
   );
+
+  const weeklyTemplateByDay = useMemo(() => {
+    const bySeries = new Map<string, { representative: Session; count: number }>();
+    for (const s of scopedSessions) {
+      if (!s.seriesId) continue;
+      const existing = bySeries.get(s.seriesId);
+      if (!existing) {
+        bySeries.set(s.seriesId, { representative: s, count: 1 });
+      } else {
+        existing.count += 1;
+        if (s.jour < existing.representative.jour) {
+          existing.representative = s;
+        }
+      }
+    }
+    const byWeekday = new Map<number, { representative: Session; count: number }[]>();
+    for (const item of bySeries.values()) {
+      const wd = getWeekdayFromIso(item.representative.jour);
+      const list = byWeekday.get(wd) || [];
+      list.push(item);
+      byWeekday.set(wd, list);
+    }
+    for (const list of byWeekday.values()) {
+      list.sort((a, b) =>
+        a.representative.creneau.debut.localeCompare(b.representative.creneau.debut),
+      );
+    }
+    return byWeekday;
+  }, [scopedSessions]);
+
+  const punctualSessionsByDay = useMemo(() => {
+    const punctual = scopedSessions.filter((s) => !s.seriesId);
+    return groupByDay(punctual);
+  }, [scopedSessions]);
 
   const w1Steps = useMemo(() => {
     const latestCreated = visibleSessions
@@ -270,7 +403,7 @@ export function TimetablePage() {
         timestamp: latestPublished,
         detail:
           draftCount > 0
-            ? `${draftCount} brouillon(s) en attente de publication`
+            ? `${draftSlotCount} créneau(x) en brouillon (${draftCount} séance(s))`
             : `${published.length} séance(s) publiée(s) et verrouillée(s)`,
       },
       {
@@ -280,7 +413,7 @@ export function TimetablePage() {
         detail: 'Étudiants et enseignants notifiés en temps réel',
       },
     ];
-  }, [visibleSessions, draftCount]);
+  }, [visibleSessions, draftCount, draftSlotCount]);
 
   async function publish() {
     setPublishing(true);
@@ -293,6 +426,7 @@ export function TimetablePage() {
         message: `EDT publié et verrouillé : ${result.published} séance(s).`,
         severity: 'success',
       });
+      refetch();
       await loadExtras();
     } catch (err) {
       const message =
@@ -309,8 +443,7 @@ export function TimetablePage() {
 
   function openRattrapageDialog(session: Session) {
     setRattTarget(session);
-    const nextDay = isoDate(addDays(new Date(`${session.jour}T12:00:00`), 1));
-    setRattJour(nextDay);
+    setRattJour(nextStudyDayIso(session.jour));
     setRattDebut('14:00');
     setRattFin('15:30');
     setRattSalle(session.salleCode || rooms.find((r) => r.statut === 'disponible')?.code || 'A101');
@@ -319,9 +452,15 @@ export function TimetablePage() {
     setRattConflicts([]);
   }
 
+  const rattStudyDayInvalid = Boolean(rattJour && !isStudyDayIso(rattJour));
+
   async function submitRattrapage(event: FormEvent) {
     event.preventDefault();
     if (!rattTarget) return;
+    if (!isStudyDayIso(rattJour)) {
+      setRattError('Les rattrapages doivent être programmés du dimanche au jeudi.');
+      return;
+    }
     setRattSubmitting(true);
     setRattError(null);
     setRattConflicts([]);
@@ -370,6 +509,7 @@ export function TimetablePage() {
             : 'Proposition de rattrapage refusée.',
         severity: decision === 'confirmee' ? 'success' : 'warning',
       });
+      refetch();
       await loadExtras();
     } catch (err) {
       setSnackbar({
@@ -379,22 +519,11 @@ export function TimetablePage() {
     }
   }
 
-  const semesterGroups = useMemo(() => {
-    const byMonth = new Map<string, Map<string, Session[]>>();
-    for (const [day, list] of grouped.entries()) {
-      const month = formatMonth(day);
-      const monthMap = byMonth.get(month) || new Map<string, Session[]>();
-      monthMap.set(day, list);
-      byMonth.set(month, monthMap);
-    }
-    return byMonth;
-  }, [grouped]);
-
   return (
     <>
       <PageHeader
         title="Emploi du temps"
-        subtitle="Semestre 1 — 2026/2027 · les brouillons sont invisibles au-delà du département"
+        subtitle="Semestre 1 — 2026/2027 · Dimanche à Jeudi · Section (CM) & Groupe (TD/TP)"
         eyebrow="Emploi du temps · M1"
         actions={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap className="no-print">
@@ -411,8 +540,8 @@ export function TimetablePage() {
               variant="outlined"
               size="small"
               startIcon={<CalendarTodayIcon />}
-              onClick={() => downloadTimetableIcs(visibleSessions)}
-              disabled={visibleSessions.length === 0}
+              onClick={() => downloadTimetableIcs(scopedSessions)}
+              disabled={scopedSessions.length === 0}
             >
               Export iCal (.ics)
             </Button>
@@ -421,7 +550,7 @@ export function TimetablePage() {
               size="small"
               startIcon={<PictureAsPdfIcon />}
               onClick={() => void downloadTimetablePdf(filtered)}
-              disabled={visibleSessions.length === 0}
+              disabled={filtered.length === 0}
             >
               Télécharger PDF (.pdf)
             </Button>
@@ -443,7 +572,9 @@ export function TimetablePage() {
                   onClick={() => void publish()}
                   disabled={publishing || draftCount === 0}
                 >
-                  {publishing ? 'Publication…' : `Publier${draftCount ? ` (${draftCount})` : ''}`}
+                  {publishing
+                    ? 'Publication…'
+                    : `Publier${draftSlotCount ? ` (${draftSlotCount})` : ''}`}
                 </Button>
               </>
             )}
@@ -464,16 +595,62 @@ export function TimetablePage() {
 
       {role === 'N1' && draftCount > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {draftCount} séance(s) en brouillon. La publication est bloquée si un conflit subsiste.
+          {draftSlotCount} créneau(x) en brouillon ({draftCount} séance(s) au total). La publication
+          est bloquée si un conflit subsiste.
         </Alert>
       )}
       {role === 'N1' && (
         <Alert severity="info" sx={{ mb: 2 }} className="no-print">
-          Les séances publiées sont verrouillées : toute modification passe par une demande de
-          rattrapage ou de remplacement.
+          Les séances publiées sont verrouillées : toute modification ponctuelle passe par une
+          demande de rattrapage ou de remplacement.
         </Alert>
       )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+
+      {sections.length > 0 && (
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1.5}
+          sx={{ mb: 2 }}
+          className="no-print"
+        >
+          <TextField
+            select
+            size="small"
+            label="Filtrer par section"
+            value={selectedSectionKey}
+            onChange={(e) => {
+              const nextKey = e.target.value;
+              setSelectedSectionKey(nextKey);
+              setSelectedGroupId('all');
+            }}
+            sx={{ minWidth: { xs: '100%', sm: 260 } }}
+          >
+            <MenuItem value="all">Toutes les sections</MenuItem>
+            {sections.map((sec) => (
+              <MenuItem key={sec.key} value={sec.key}>
+                {sec.label}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <TextField
+            select
+            size="small"
+            label="Filtrer par groupe"
+            value={selectedGroupId}
+            onChange={(e) => setSelectedGroupId(e.target.value)}
+            sx={{ minWidth: { xs: '100%', sm: 260 } }}
+          >
+            <MenuItem value="all">Tous les groupes (CM section + TD/TP)</MenuItem>
+            {availableGroups.map((group) => (
+              <MenuItem key={group.id} value={group.id}>
+                {group.libelle}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+      )}
 
       {view === 'semaine' && (
         <Stack
@@ -495,7 +672,7 @@ export function TimetablePage() {
               Précédente
             </Box>
           </Button>
-          <Chip label={weekLabel(weekStart)} />
+          <Chip label={`${weekLabel(weekStart)} (Dim–Jeu)`} />
           <Button
             size="small"
             aria-label="Semaine suivante"
@@ -510,10 +687,10 @@ export function TimetablePage() {
           <Button
             size="small"
             variant="outlined"
-            onClick={() => setWeekStart(mondayOf(new Date()))}
+            onClick={() => setWeekStart(studyWeekStart(new Date()))}
             sx={{ ml: { xs: 'auto', sm: 0 } }}
           >
-            Aujourd’hui
+            Semaine actuelle
           </Button>
         </Stack>
       )}
@@ -534,18 +711,65 @@ export function TimetablePage() {
             setEditingSession(session);
             setDialogOpen(true);
           }}
+          onDeleteDraft={(session) => setDeleteTarget(session)}
           onProposeRattrapage={openRattrapageDialog}
           onMoveSession={handleMoveSession}
         />
       ) : (
         <Stack spacing={4}>
-          {[...semesterGroups.entries()].map(([month, byDay]) => (
-            <Box key={month}>
-              <Typography variant="h2" sx={{ mb: 2, textTransform: 'capitalize' }}>
-                {month}
+          {weeklyTemplateByDay.size > 0 && (
+            <Box>
+              <Typography variant="h2" sx={{ mb: 2 }}>
+                Emploi du temps hebdomadaire (Semestre)
               </Typography>
               <Stack spacing={3}>
-                {[...byDay.entries()].map(([day, list]) => (
+                {STUDY_WEEKDAYS.filter((wd) => weeklyTemplateByDay.has(wd.value)).map((wd) => {
+                  const items = weeklyTemplateByDay.get(wd.value) || [];
+                  return (
+                    <Box key={wd.value}>
+                      <Typography variant="h3" sx={{ mb: 1 }}>
+                        {wd.label}
+                      </Typography>
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns: {
+                            xs: '1fr',
+                            sm: 'repeat(2, minmax(0, 1fr))',
+                            xl: 'repeat(3, minmax(0, 1fr))',
+                          },
+                          gap: 2,
+                        }}
+                      >
+                        {items.map(({ representative, count }) => (
+                          <SessionCard
+                            key={representative.seriesId || representative.id}
+                            session={representative}
+                            weeklyCount={count}
+                            role={role || 'A1'}
+                            onEditDraft={(s) => {
+                              setEditingSession(s);
+                              setDialogOpen(true);
+                            }}
+                            onDeleteDraft={(s) => setDeleteTarget(s)}
+                            onProposeRattrapage={openRattrapageDialog}
+                          />
+                        ))}
+                      </Box>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
+          )}
+
+          {punctualSessionsByDay.size > 0 && (
+            <Box>
+              <Typography variant="h2" sx={{ mb: 2 }}>
+                Séances ponctuelles &amp; rattrapages
+              </Typography>
+              <Stack spacing={3}>
+                {[...punctualSessionsByDay.entries()].map(([day, list]) => (
                   <Box key={day}>
                     <Typography variant="h3" sx={{ mb: 1, textTransform: 'capitalize' }}>
                       {formatLongDate(day)}
@@ -553,7 +777,11 @@ export function TimetablePage() {
                     <Box
                       sx={{
                         display: 'grid',
-                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(3, minmax(0, 1fr))' },
+                        gridTemplateColumns: {
+                          xs: '1fr',
+                          sm: 'repeat(2, minmax(0, 1fr))',
+                          xl: 'repeat(3, minmax(0, 1fr))',
+                        },
                         gap: 2,
                       }}
                     >
@@ -566,6 +794,7 @@ export function TimetablePage() {
                             setEditingSession(s);
                             setDialogOpen(true);
                           }}
+                          onDeleteDraft={(s) => setDeleteTarget(s)}
                           onProposeRattrapage={openRattrapageDialog}
                         />
                       ))}
@@ -574,7 +803,7 @@ export function TimetablePage() {
                 ))}
               </Stack>
             </Box>
-          ))}
+          )}
         </Stack>
       )}
 
@@ -675,23 +904,95 @@ export function TimetablePage() {
       <SessionDialog
         open={dialogOpen}
         editingSession={editingSession}
+        defaultWeekStart={isoDate(weekStart)}
+        defaultSectionKey={selectedSectionKey !== 'all' ? selectedSectionKey : undefined}
+        defaultGroupId={selectedGroupId !== 'all' ? selectedGroupId : undefined}
         onClose={() => {
           setDialogOpen(false);
           setEditingSession(null);
         }}
-        onCreated={(mode) =>
+        onDeleteDraft={(session) => setDeleteTarget(session)}
+        onCreated={(mode) => {
+          refetch();
           setSnackbar({
             message:
               mode === 'edit'
                 ? 'Brouillon mis à jour.'
                 : 'Brouillon créé. Publiez l’EDT pour le rendre visible.',
             severity: 'success',
-          })
-        }
+          });
+        }}
       />
 
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>Supprimer le brouillon</DialogTitle>
+        <DialogContent>
+          {deleteTarget && (
+            <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+              <Typography variant="body2">
+                Voulez-vous supprimer le brouillon{' '}
+                <strong>{deleteTarget.moduleIntitule}</strong> ({deleteTarget.type} ·{' '}
+                {deleteTarget.groupeLibelle}) du{' '}
+                <span style={{ textTransform: 'capitalize' }}>
+                  {formatLongDate(deleteTarget.jour)}
+                </span>{' '}
+                ({deleteTarget.creneau.debut}–{deleteTarget.creneau.fin}) ?
+              </Typography>
+              {deleteTarget.isWeekly && (
+                <Alert severity="info">
+                  Cette séance fait partie d’un créneau hebdomadaire du semestre. Vous pouvez
+                  supprimer toute la série ou uniquement cette date.
+                </Alert>
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
+          <Button onClick={() => setDeleteTarget(null)} disabled={deleting}>
+            Annuler
+          </Button>
+          {deleteTarget?.isWeekly ? (
+            <>
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<DeleteOutlineIcon />}
+                disabled={deleting}
+                onClick={() => void handleConfirmDeleteDraft('single')}
+              >
+                Uniquement cette date
+              </Button>
+              <Button
+                variant="contained"
+                color="error"
+                startIcon={<DeleteOutlineIcon />}
+                disabled={deleting}
+                onClick={() => void handleConfirmDeleteDraft('series')}
+              >
+                Toute la série
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="contained"
+              color="error"
+              startIcon={<DeleteOutlineIcon />}
+              disabled={deleting}
+              onClick={() => void handleConfirmDeleteDraft('single')}
+            >
+              {deleting ? 'Suppression…' : 'Supprimer'}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
       <Dialog open={Boolean(rattTarget)} onClose={() => setRattTarget(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Signaler une absence & proposer un rattrapage</DialogTitle>
+        <DialogTitle>Signaler une absence &amp; proposer un rattrapage</DialogTitle>
         <DialogContent>
           <Stack component="form" spacing={2} onSubmit={submitRattrapage} sx={{ mt: 1 }}>
             {rattTarget && (
@@ -701,6 +1002,12 @@ export function TimetablePage() {
               </Alert>
             )}
             {rattError && <Alert severity="error">{rattError}</Alert>}
+            {rattStudyDayInvalid && (
+              <Alert severity="warning">
+                Les séances ne peuvent avoir lieu que du dimanche au jeudi (vendredi et samedi
+                exclus).
+              </Alert>
+            )}
             {rattConflicts.length > 0 && (
               <Alert severity="warning">
                 {rattConflicts.map((c, idx) => (
@@ -709,11 +1016,12 @@ export function TimetablePage() {
               </Alert>
             )}
             <TextField
-              label="Date de rattrapage"
+              label="Date de rattrapage (dimanche à jeudi)"
               type="date"
               value={rattJour}
               onChange={(e) => setRattJour(e.target.value)}
               InputLabelProps={{ shrink: true }}
+              error={rattStudyDayInvalid}
               required
               fullWidth
             />
@@ -766,7 +1074,11 @@ export function TimetablePage() {
               <Button onClick={() => setRattTarget(null)} disabled={rattSubmitting}>
                 Annuler
               </Button>
-              <Button type="submit" variant="contained" disabled={rattSubmitting}>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={rattSubmitting || rattStudyDayInvalid}
+              >
                 {rattSubmitting ? 'Envoi…' : 'Proposer le rattrapage'}
               </Button>
             </DialogActions>

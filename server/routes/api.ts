@@ -80,9 +80,11 @@ import {
 import {
   createSession,
   decideRattrapage,
+  deleteDraftSession,
   getGroup,
   getRoom,
   listRattrapages,
+  listSessionsForActor,
   proposeRattrapage,
   publishTimetable,
   updateDraftSession,
@@ -321,30 +323,8 @@ router.get(
   asyncHandler(async (req, res) => {
     const user = req.user as AuthUser;
     const semestre = String(req.query.semestre || '2026-S1');
-    let query = supabase
-      .from('seances')
-      .select('*')
-      .eq('semestre', semestre)
-      .order('jour', { ascending: true })
-      .order('heure_debut', { ascending: true });
-
-    if (user.role === 'A1') {
-      const ids = user.groupeIds || [];
-      if (!ids.length) return res.json([]);
-      query = query.in('groupe_id', ids).neq('statut', 'brouillon');
-    } else if (user.role === 'A2') {
-      query = query.eq('enseignant_id', user.uid).neq('statut', 'brouillon');
-    } else if (user.role === 'N1') {
-      query = query.eq('departement', user.departement || '');
-    } else if (user.role === 'N2') {
-      query = query.eq('faculte', user.faculte || '').neq('statut', 'brouillon');
-    } else if (user.role === 'A3' || user.role === 'N3') {
-      query = query.neq('statut', 'brouillon');
-    }
-
-    const { data, error } = await query;
-    if (error) throw new HttpError(500, error.message);
-    res.json((data || []).map(mapSession));
+    const sessions = await listSessionsForActor(user, semestre);
+    res.json(sessions);
   }),
 );
 
@@ -363,6 +343,16 @@ router.patch(
     const input = parse(sessionInputSchema, req.body);
     const session = await updateDraftSession(String(req.params.id), input, req.user as AuthUser);
     res.json(session);
+  }),
+);
+
+router.delete(
+  '/sessions/:id',
+  asyncHandler(async (req, res) => {
+    const rawScope = req.query.scope || req.body?.scope;
+    const scope = rawScope === 'series' ? 'series' : 'single';
+    const result = await deleteDraftSession(String(req.params.id), req.user as AuthUser, scope);
+    res.json(result);
   }),
 );
 

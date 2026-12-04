@@ -46,6 +46,12 @@ export function addDaysIso(value: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function diffDaysIso(fromIso: string, toIso: string): number {
+  const from = new Date(`${fromIso}T12:00:00Z`).getTime();
+  const to = new Date(`${toIso}T12:00:00Z`).getTime();
+  return Math.round((to - from) / 86_400_000);
+}
+
 export function minutesToTime(minutes: number): string {
   const normalized = Math.max(0, Math.min(24 * 60, Math.round(minutes)));
   const hours = Math.floor(normalized / 60);

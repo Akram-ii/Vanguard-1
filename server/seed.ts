@@ -22,6 +22,7 @@ const SEMESTER = '2026-S1';
 const DEMO_PASSWORD = 'Demo123!';
 const DEPT_INFO = 'Département Informatique';
 const DEPT_MATH = 'Département Mathématiques';
+const DEPT_GENIE = 'Département d\'Ingénieurs';
 const FACULTY = 'Faculté des Sciences';
 
 function isoDate(date: Date): string {
@@ -43,11 +44,16 @@ function hm(date: Date): string {
   return `${h}:${m}`;
 }
 
-function mondayOf(date: Date): Date {
+function sundayOf(date: Date): Date {
   const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const day = copy.getDay() || 7;
-  copy.setDate(copy.getDate() - day + 1);
+  copy.setDate(copy.getDate() - copy.getDay());
   return copy;
+}
+
+function activeStudyWeekSunday(date: Date): Date {
+  const sun = sundayOf(date);
+  const day = date.getDay();
+  return day === 5 || day === 6 ? addDays(sun, 7) : sun;
 }
 
 async function loadAuthUsersByEmail(): Promise<Map<string, string>> {
@@ -221,11 +227,24 @@ async function main(): Promise<void> {
     id: `ETU-G3-${String(index + 1).padStart(2, '0')}`,
     nom: `Étudiant G3 ${index + 1}`,
   }));
+  const group4Students: StudentRef[] = Array.from({ length: 28 }, (_, index) => ({
+    id: `ETU-G4-${String(index + 1).padStart(2, '0')}`,
+    nom: `Étudiant G4 ${index + 1}`,
+  }));
+
+  const groupEng1Students: StudentRef[] = Array.from({ length: 30 }, (_, index) => ({
+    id: `ETU-ENG1-${String(index + 1).padStart(2, '0')}`,
+    nom: `Étudiant Ingénieur G1 ${index + 1}`,
+  }));
+  const groupEng2Students: StudentRef[] = Array.from({ length: 30 }, (_, index) => ({
+    id: `ETU-ENG2-${String(index + 1).padStart(2, '0')}`,
+    nom: `Étudiant Ingénieur G2 ${index + 1}`,
+  }));
 
   const groups: Group[] = [
     {
       id: 'G1',
-      libelle: 'L3 Informatique A',
+      libelle: 'L3 Informatique — Sec. A · G1',
       specialite: 'Informatique',
       niveau: 'L3',
       section: 'A',
@@ -235,22 +254,52 @@ async function main(): Promise<void> {
     },
     {
       id: 'G2',
-      libelle: 'L3 Informatique B',
+      libelle: 'L3 Informatique — Sec. A · G2',
       specialite: 'Informatique',
       niveau: 'L3',
-      section: 'B',
+      section: 'A',
       etudiants: group2Students,
       departement: DEPT_INFO,
       faculte: FACULTY,
     },
     {
+      id: 'G4',
+      libelle: 'L3 Informatique — Sec. B · G1',
+      specialite: 'Informatique',
+      niveau: 'L3',
+      section: 'B',
+      etudiants: group4Students,
+      departement: DEPT_INFO,
+      faculte: FACULTY,
+    },
+    {
       id: 'G3',
-      libelle: 'M1 Mathématiques',
+      libelle: 'M1 Mathématiques — Sec. A · G1',
       specialite: 'Mathématiques',
       niveau: 'M1',
       section: 'A',
       etudiants: group3Students,
       departement: DEPT_MATH,
+      faculte: FACULTY,
+    },
+    {
+      id: 'ENG1',
+      libelle: 'Ingénieurs — Sec. A · G1',
+      specialite: 'Génie',
+      niveau: 'Ingénieur',
+      section: 'A',
+      etudiants: groupEng1Students,
+      departement: DEPT_GENIE,
+      faculte: FACULTY,
+    },
+    {
+      id: 'ENG2',
+      libelle: 'Ingénieurs — Sec. A · G2',
+      specialite: 'Génie',
+      niveau: 'Ingénieur',
+      section: 'A',
+      etudiants: groupEng2Students,
+      departement: DEPT_GENIE,
       faculte: FACULTY,
     },
   ];
@@ -316,6 +365,26 @@ async function main(): Promise<void> {
       faculte: FACULTY,
       specialite: 'Informatique',
     },
+    {
+      id: 'ENG-M1',
+      intitule: 'Systèmes Distribués',
+      niveau: 'Ingénieur',
+      volumes: { cm: 24, td: 24, tp: 12 },
+      seuilAbsence: 0.25,
+      departement: DEPT_GENIE,
+      faculte: FACULTY,
+      specialite: 'Génie',
+    },
+    {
+      id: 'ENG-M2',
+      intitule: 'Architecture Logicielles',
+      niveau: 'Ingénieur',
+      volumes: { cm: 20, td: 20, tp: 10 },
+      seuilAbsence: 0.25,
+      departement: DEPT_GENIE,
+      faculte: FACULTY,
+      specialite: 'Génie',
+    },
   ];
 
   const rooms: Room[] = [
@@ -328,6 +397,12 @@ async function main(): Promise<void> {
     { code: 'LAB-1', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
     { code: 'LAB-2', batiment: 'Bâtiment informatique', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
     { code: 'AMPHI-1', batiment: 'Bâtiment central', capacite: 120, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
+    { code: 'AMPHI-2', batiment: 'Bâtiment central', capacite: 100, equipements: ['Vidéoprojecteur', 'Sono'], statut: 'disponible' },
+    { code: 'AMPHI-3', batiment: 'Bâtiment central', capacite: 80, equipements: ['Vidéoprojecteur'], statut: 'disponible' },
+    { code: 'ENG-LAB-1', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau', 'Logiciels CAO'], statut: 'disponible' },
+    { code: 'ENG-LAB-2', batiment: 'Bâtiment ingénierie', capacite: 30, equipements: ['Postes', 'Réseau'], statut: 'disponible' },
+    { code: 'D101', batiment: 'Bâtiment ingénierie', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
+    { code: 'D102', batiment: 'Bâtiment ingénierie', capacite: 40, equipements: ['Vidéoprojecteur', 'Tableau'], statut: 'disponible' },
     { code: 'MAINT-1', batiment: 'Bâtiment A', capacite: 30, equipements: [], statut: 'maintenance' },
   ];
 
@@ -340,6 +415,8 @@ async function main(): Promise<void> {
     { id: 'ENS-06', nom: 'M. Nabil Ait Ali', profil: 'A2', departement: DEPT_INFO, faculte: FACULTY },
     { id: 'ENS-07', nom: 'Dr. Farid Benkhelifa', profil: 'A2', departement: DEPT_INFO, faculte: FACULTY },
     { id: 'ENS-08', nom: 'Mme Inès Rahmani', profil: 'A2', departement: DEPT_MATH, faculte: FACULTY },
+    { id: 'ENS-ENG1', nom: 'Dr. Tarek Boudjellal', profil: 'A2', departement: DEPT_GENIE, faculte: FACULTY },
+    { id: 'ENS-ENG2', nom: 'Pr. Rym Meziane', profil: 'A2', departement: DEPT_GENIE, faculte: FACULTY },
   ];
 
   const userDocs: UserProfile[] = [
@@ -391,8 +468,8 @@ async function main(): Promise<void> {
   await upsertInChunks('salles', rooms, 'code');
 
   const today = new Date();
-  const todayIso = isoDate(today);
-  const monday = mondayOf(today);
+  const studySunday = activeStudyWeekSunday(today);
+  const demoDay = today.getDay() <= 4 ? isoDate(today) : isoDate(studySunday);
   const now = new Date().toISOString();
   // Demo session is placed around the seed time so the QR window is immediately usable.
   const demoStart = new Date(Date.now() - 30 * 60_000);
@@ -412,6 +489,7 @@ async function main(): Promise<void> {
     debut: string,
     fin: string,
     statut: Session['statut'] = 'publiee',
+    overrideGroupLabel?: string,
   ): Session => {
     const room = rooms.find((r) => r.code === roomCode)!;
     return {
@@ -428,7 +506,7 @@ async function main(): Promise<void> {
       departement: module.departement,
       faculte: module.faculte,
       moduleIntitule: module.intitule,
-      groupeLibelle: group.libelle,
+      groupeLibelle: overrideGroupLabel || group.libelle,
       enseignantNom: teacherName,
       salleLibelle: `${room.code} — ${room.batiment}`,
       createdAt: now,
@@ -436,13 +514,52 @@ async function main(): Promise<void> {
     };
   };
 
+  const weeklySeed = (
+    seriesKey: string,
+    module: Module,
+    type: Session['type'],
+    group: Group,
+    teacherId: string,
+    teacherName: string,
+    roomCode: string,
+    weekdayOffset: number,
+    debut: string,
+    fin: string,
+    overrideGroupLabel?: string,
+  ): Session[] =>
+    Array.from({ length: 14 }, (_, weekIdx) =>
+      baseSession(
+        `SEANCE-W-${seriesKey}-${String(weekIdx).padStart(2, '0')}`,
+        module,
+        type,
+        group,
+        teacherId,
+        teacherName,
+        roomCode,
+        isoDate(addDays(studySunday, weekdayOffset + weekIdx * 7)),
+        debut,
+        fin,
+        'publiee',
+        overrideGroupLabel,
+      ),
+    );
+
   const sessions: Session[] = [
-    baseSession('SEANCE-G2-M2-LUN', modules[1], 'CM', groups[1], demoTeacher2.uid, 'Dr. Leila Mansouri', 'B201', isoDate(monday), '08:00', '10:00'),
-    baseSession('SEANCE-G2-M3-MAR', modules[2], 'TD', groups[1], demoTeacher2.uid, 'Dr. Leila Mansouri', 'B202', isoDate(addDays(monday, 1)), '10:00', '11:30'),
-    baseSession('SEANCE-G2-M5-MER', modules[4], 'CM', groups[1], 'ENS-04', 'Dr. Hana Zerrouki', 'AMPHI-1', isoDate(addDays(monday, 2)), '14:00', '16:00'),
-    baseSession('SEANCE-G3-M4-LUN', modules[3], 'CM', groups[2], 'ENS-03', 'Pr. Mourad Saidi', 'AMPHI-1', isoDate(monday), '10:00', '12:00'),
-    baseSession('SEANCE-G3-M5-MAR', modules[4], 'TD', groups[2], 'ENS-04', 'Dr. Hana Zerrouki', 'C301', isoDate(addDays(monday, 1)), '08:00', '10:00'),
-    baseSession('SEANCE-G3-M6-MER', modules[5], 'TD', groups[2], 'ENS-05', 'Mme Salima Kaci', 'C302', isoDate(addDays(monday, 2)), '10:00', '11:30'),
+    ...weeklySeed('L3A-M1-CM', modules[0], 'CM', groups[0], demoTeacher.uid, 'Dr. Karim Haddad', 'AMPHI-1', 0, '08:30', '10:00', 'L3 Informatique — Section A'),
+    ...weeklySeed('L3A-M2-CM', modules[1], 'CM', groups[0], demoTeacher2.uid, 'Dr. Leila Mansouri', 'AMPHI-1', 1, '08:30', '10:00', 'L3 Informatique — Section A'),
+    ...weeklySeed('L3A-G1-TD', modules[0], 'TD', groups[0], demoTeacher.uid, 'Dr. Karim Haddad', 'A101', 1, '10:15', '11:45'),
+    ...weeklySeed('L3A-G2-TP', modules[1], 'TP', groups[1], demoTeacher2.uid, 'Dr. Leila Mansouri', 'LAB-1', 1, '10:15', '11:45'),
+    ...weeklySeed('L3A-G2-TD', modules[2], 'TD', groups[1], demoTeacher2.uid, 'Dr. Leila Mansouri', 'B202', 2, '10:00', '11:30'),
+    ...weeklySeed('L3B-M5-CM', modules[4], 'CM', groups[2], 'ENS-04', 'Dr. Hana Zerrouki', 'B201', 3, '14:00', '15:30', 'L3 Informatique — Section B'),
+    ...weeklySeed('M1M-M4-CM', modules[3], 'CM', groups[3], 'ENS-03', 'Pr. Mourad Saidi', 'AMPHI-1', 0, '10:30', '12:00', 'M1 Mathématiques — Section A'),
+    ...weeklySeed('M1M-M5-TD', modules[4], 'TD', groups[3], 'ENS-04', 'Dr. Hana Zerrouki', 'C301', 2, '08:30', '10:00'),
+    // Ingénieurs S7 — Groupe 1 et Groupe 2 (EDT S7 2026-2027)
+    ...weeklySeed('ENG-SD-CM', modules[6], 'CM', groups[4], 'ENS-ENG1', 'Dr. Tarek Boudjellal', 'AMPHI-2', 0, '08:30', '10:00', 'Ingénieurs — Section A'),
+    ...weeklySeed('ENG-AL-CM', modules[7], 'CM', groups[4], 'ENS-ENG2', 'Pr. Rym Meziane', 'AMPHI-2', 1, '08:30', '10:00', 'Ingénieurs — Section A'),
+    ...weeklySeed('ENG-G1-SD-TD', modules[6], 'TD', groups[4], 'ENS-ENG1', 'Dr. Tarek Boudjellal', 'D101', 1, '10:15', '11:45'),
+    ...weeklySeed('ENG-G1-AL-TP', modules[7], 'TP', groups[4], 'ENS-ENG2', 'Pr. Rym Meziane', 'ENG-LAB-1', 2, '10:15', '11:45'),
+    ...weeklySeed('ENG-G2-SD-TD', modules[6], 'TD', groups[5], 'ENS-ENG1', 'Dr. Tarek Boudjellal', 'D102', 2, '08:30', '10:00'),
+    ...weeklySeed('ENG-G2-AL-TP', modules[7], 'TP', groups[5], 'ENS-ENG2', 'Pr. Rym Meziane', 'ENG-LAB-2', 3, '10:15', '11:45'),
     baseSession(
       'SEANCE-DEMO-M1',
       modules[0],
@@ -451,14 +568,14 @@ async function main(): Promise<void> {
       demoTeacher.uid,
       'Dr. Karim Haddad',
       'A101',
-      todayIso,
+      demoDay,
       demoDebut,
       demoFin,
     ),
   ];
 
   for (let i = 1; i <= 15; i += 1) {
-    const day = isoDate(addDays(monday, -7 * i));
+    const day = isoDate(addDays(studySunday, -7 * i));
     sessions.push(
       baseSession(
         `SEANCE-PASSEE-M1-${String(i).padStart(2, '0')}`,
