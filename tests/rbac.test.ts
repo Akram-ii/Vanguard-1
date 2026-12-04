@@ -4,6 +4,7 @@ import type { AuthUser } from '../server/auth.js';
 import type { Module, Session } from '../shared/types.js';
 import {
   canManageModule,
+  canReadDepartment,
   canReadResource,
   canReadSession,
   canRecordAttendance,
@@ -11,6 +12,7 @@ import {
 
 const DEPT_INFO = 'Département Informatique';
 const DEPT_MATH = 'Département Mathématiques';
+const DEPT_GENIE = 'Département d\'Ingénieurs';
 const FACULTY = 'Faculté des Sciences';
 
 function user(role: AuthUser['role'], overrides: Partial<AuthUser> = {}): AuthUser {
@@ -66,6 +68,24 @@ test('le cloisonnement départemental N1 est appliqué aux ressources', () => {
   const resource = { departement: DEPT_INFO, faculte: FACULTY, moduleId: 'M1' };
   assert.equal(canReadResource(n1Info, resource), true);
   assert.equal(canReadResource(n1Math, resource), false);
+});
+
+test('le doyen (N2) voit les départements de la seule faculté qu’il supervise', () => {
+  const dean = user('N2', { departement: DEPT_INFO, faculte: FACULTY });
+  assert.equal(canReadDepartment(dean, DEPT_INFO, FACULTY), true);
+  assert.equal(canReadDepartment(dean, DEPT_MATH, FACULTY), true);
+  assert.equal(canReadDepartment(dean, DEPT_GENIE, FACULTY), true);
+});
+
+test('le doyen (N2) ne voit pas les départements d’une autre faculté', () => {
+  const deanOtherFaculty = user('N2', { departement: DEPT_INFO, faculte: 'Faculté de Droit' });
+  assert.equal(canReadDepartment(deanOtherFaculty, DEPT_INFO, FACULTY), false);
+  assert.equal(canReadDepartment(deanOtherFaculty, DEPT_INFO, 'Faculté de Droit'), true);
+});
+
+test('le doyen (N2) ne voit aucun département sans faculté définie (fail closed)', () => {
+  const dean = user('N2', { departement: DEPT_INFO });
+  assert.equal(canReadDepartment(dean, DEPT_INFO, undefined), false);
 });
 
 test('seul l’enseignant titulaire peut faire l’appel d’une séance', () => {

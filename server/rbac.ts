@@ -17,10 +17,13 @@ export function canManageDepartment(user: AuthUser, department?: string): boolea
   return user.role === 'N1' && !!department && user.departement === department;
 }
 
-export function canReadDepartment(user: AuthUser, department?: string): boolean {
+export function canReadDepartment(user: AuthUser, department?: string, faculte?: string): boolean {
   if (user.role === 'N3' || user.role === 'A3') return true;
-  if (user.role === 'N1') return user.departement === department;
-  if (user.role === 'N2') return true;
+  if (user.role === 'N1') return !!department && user.departement === department;
+  // Doyen (N2) : lecture restreinte aux départements de la faculté supervisée.
+  if (user.role === 'N2') {
+    return !!department && !!faculte && user.faculte === faculte;
+  }
   return false;
 }
 

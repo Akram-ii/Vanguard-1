@@ -299,7 +299,23 @@ router.get(
       modules = (modsRes.data || []).map(mapModule);
       groups = mapGroupsWithMembers(grpsRes.data);
       rooms = (rmsRes.data || []).map(mapRoom);
+    } else if (user.role === 'N2') {
+      // Doyen (N2) : lecture restreinte aux départements de la faculté supervisée.
+      const [mods, grps, teach, rms] = await Promise.all([
+        supabase.from('modules').select('*').eq('faculte', user.faculte || ''),
+        supabase
+          .from('groupes')
+          .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+          .eq('faculte', user.faculte || ''),
+        supabase.from('users').select('*').eq('profil', 'A2').eq('faculte', user.faculte || ''),
+        supabase.from('salles').select('*'),
+      ]);
+      modules = (mods.data || []).map(mapModule);
+      groups = mapGroupsWithMembers(grps.data);
+      teachers = (teach.data || []).map(mapUserProfile);
+      rooms = (rms.data || []).map(mapRoom);
     } else {
+      // Rectorat (N3) : consultation globale.
       const [mods, grps, teach, rms] = await Promise.all([
         supabase.from('modules').select('*'),
         supabase
