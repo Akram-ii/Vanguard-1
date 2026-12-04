@@ -42,6 +42,7 @@ import { SessionDialog } from '../components/SessionDialog';
 import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
 import { SEMESTER } from '../constants';
+import { brand } from '../theme';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useSessions } from '../hooks/useSessions';
 import { addDays, formatLongDate, formatMonth, isoDate, mondayOf, weekLabel } from '../utils/date';
@@ -78,7 +79,7 @@ async function buildTimetableTableHtml(sessions: Session[]): Promise<string> {
     s.statut,
   ]);
 
-  const thead = `<thead style="background:#123b6d;"><tr>${header
+  const thead = `<thead style="background:${brand.navy};"><tr>${header
     .map((h) => `<th style="padding:8px;border:1px solid #d8e1ec;color:#ffffff;font-weight:700;">${h}</th>`)
     .join('')}</tr></thead>`;
   const bodyRows = rows
@@ -95,7 +96,7 @@ async function buildTimetableTableHtml(sessions: Session[]): Promise<string> {
   const firstJour = sorted[0]?.jour || '';
   const lastJour = sorted[sorted.length - 1]?.jour || '';
   const title = `<div style="font-family:Arial,Helvetica,sans-serif;padding:4px 0 12px;">
-    <h2 style="font-size:16px;color:#123b6d;margin:0 0 4px;">Emploi du Temps — Semestre 2026/2027</h2>
+    <h2 style="font-size:16px;color:${brand.navy};margin:0 0 4px;">Emploi du Temps — Semestre 2026/2027</h2>
     <p style="font-size:11px;color:#52647a;margin:0;">Période concernée : ${firstJour} → ${lastJour} · ${sorted.length} séance(s)</p>
   </div>`;
 
@@ -394,6 +395,7 @@ export function TimetablePage() {
       <PageHeader
         title="Emploi du temps"
         subtitle="Semestre 1 — 2026/2027 · les brouillons sont invisibles au-delà du département"
+        eyebrow="Emploi du temps · M1"
         actions={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap className="no-print">
             <ToggleButtonGroup
@@ -474,16 +476,43 @@ export function TimetablePage() {
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {view === 'semaine' && (
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }} className="no-print">
-          <Button size="small" startIcon={<ChevronLeftIcon />} onClick={() => setWeekStart((date) => addDays(date, -7))}>
-            Précédente
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          useFlexGap
+          flexWrap="wrap"
+          sx={{ mb: 2, rowGap: 1 }}
+          className="no-print"
+        >
+          <Button
+            size="small"
+            aria-label="Semaine précédente"
+            startIcon={<ChevronLeftIcon />}
+            onClick={() => setWeekStart((date) => addDays(date, -7))}
+          >
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+              Précédente
+            </Box>
           </Button>
           <Chip label={weekLabel(weekStart)} />
-          <Button size="small" endIcon={<ChevronRightIcon />} onClick={() => setWeekStart((date) => addDays(date, 7))}>
-            Suivante
+          <Button
+            size="small"
+            aria-label="Semaine suivante"
+            endIcon={<ChevronRightIcon />}
+            onClick={() => setWeekStart((date) => addDays(date, 7))}
+          >
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+              Suivante
+            </Box>
           </Button>
-          <Box sx={{ flex: 1 }} />
-          <Button size="small" onClick={() => setWeekStart(mondayOf(new Date()))}>
+          <Box sx={{ flex: { xs: '0 0 0', sm: 1 } }} />
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => setWeekStart(mondayOf(new Date()))}
+            sx={{ ml: { xs: 'auto', sm: 0 } }}
+          >
             Aujourd’hui
           </Button>
         </Stack>

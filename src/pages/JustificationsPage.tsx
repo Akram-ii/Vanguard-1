@@ -42,6 +42,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
+import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
+import { brand } from '../theme';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
 
@@ -144,6 +146,23 @@ export function JustificationsPage() {
   const pending = items.filter((item) => item.statut === 'en_attente');
   const processed = items.filter((item) => item.statut !== 'en_attente');
   const canDecide = role === 'N1';
+  const accepted = items.filter((item) => item.statut === 'accepte').length;
+  const refused = items.filter((item) => item.statut === 'refuse').length;
+  const moduleStats = Object.entries(
+    items.reduce<Record<string, number>>((acc, item) => {
+      acc[item.moduleIntitule] = (acc[item.moduleIntitule] || 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label, value], index) => ({
+      label,
+      value,
+      color: [chartPalette.navy, chartPalette.azure, chartPalette.green, chartPalette.amber, chartPalette.red, chartPalette.muted][
+        index % 6
+      ],
+    }));
 
   async function submitDecision() {
     if (!selected) return;
@@ -281,6 +300,7 @@ export function JustificationsPage() {
       <PageHeader
         title="Justificatifs & Assiduité"
         subtitle="Validation W2, seuils configurables (P-05), rapport jury (P-06) et exclusions W3 (N1 → N2 → PROGRES)."
+        eyebrow="Présences · M2"
       />
       {!canDecide && (
         <Alert severity="info" sx={{ mb: 2 }} className="no-print">
@@ -290,12 +310,56 @@ export function JustificationsPage() {
       )}
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) minmax(0, 1.3fr)' },
+          gap: 2,
+          mb: 3,
+        }}
+      >
+        <Card>
+          <CardContent>
+            <ChartHeader
+              eyebrow="Workflow W2"
+              title="État des justificatifs"
+              subtitle="File de validation N1 — temps réel."
+            />
+            <DonutChart
+              segments={[
+                { label: 'En attente', value: pending.length, color: brand.amber },
+                { label: 'Acceptés', value: accepted, color: brand.green },
+                { label: 'Refusés', value: refused, color: brand.red },
+              ]}
+              centerValue={items.length}
+              centerLabel="dossiers"
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <ChartHeader
+              eyebrow="Périmètre"
+              title="Justificatifs par module"
+              subtitle="Modules les plus concernés par les dépôts."
+            />
+            {moduleStats.length > 0 ? (
+              <HorizontalBarChart data={moduleStats} />
+            ) : (
+              <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+                Aucun justificatif enregistré.
+              </Typography>
+            )}
+          </CardContent>
+        </Card>
+      </Box>
+
       <Tabs
         value={tab}
         onChange={(_e, next: number) => setTab(next)}
         variant="scrollable"
         scrollButtons="auto"
-        sx={{ mb: 3, borderBottom: '1px solid #e3e8ef' }}
+        sx={{ mb: 3, borderBottom: '1px solid', borderColor: 'divider' }}
         className="no-print"
       >
         <Tab label={`Justificatifs W2 (${pending.length})`} />
@@ -571,6 +635,26 @@ export function JustificationsPage() {
                 <Typography variant="h3" gutterBottom>
                   PV d’assiduité — {report.groupLibelle} ({report.moduleIntitule})
                 </Typography>
+                {report.rows.length > 0 && (
+                  <Box sx={{ mb: 3, mt: 1 }}>
+                    <Typography variant="overline" color="text.secondary">
+                      Visualisation des taux injustifiés
+                    </Typography>
+                    <Box sx={{ mt: 1 }}>
+                      <HorizontalBarChart
+                        data={report.rows.map((row) => ({
+                          label: row.etudiantNom,
+                          value: Math.round(row.tauxInjustifie * 100),
+                          marker: Math.round(row.seuil * 100),
+                          color: row.alerte ? chartPalette.red : chartPalette.green,
+                          hint: `${row.etudiantNom} : ${Math.round(row.tauxInjustifie * 100)} % (seuil ${Math.round(row.seuil * 100)} %)`,
+                        }))}
+                        unit=" %"
+                        max={100}
+                      />
+                    </Box>
+                  </Box>
+                )}
                 <Box sx={{ overflowX: 'auto' }}>
                   <Table size="small">
                     <TableHead>
@@ -698,7 +782,7 @@ export function JustificationsPage() {
                               component="img"
                               src={c.verificationQrDataUrl}
                               alt={`QR ${c.verificationCode}`}
-                              sx={{ width: 84, height: 84, borderRadius: 1, border: '1px solid #e3e8ef' }}
+                              sx={{ width: 84, height: 84, borderRadius: 1, border: '1px solid', borderColor: 'divider' }}
                             />
                           )}
                           {role === 'N2' && c.statut === 'proposee' && (

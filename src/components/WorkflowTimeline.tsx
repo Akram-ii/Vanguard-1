@@ -39,8 +39,9 @@ export function WorkflowTimeline({
       sx={{
         p: 1.5,
         borderRadius: 2,
-        bgcolor: '#f8fafc',
-        border: '1px solid #e3e8ef',
+        bgcolor: 'background.default',
+        border: '1px solid',
+        borderColor: 'divider',
       }}
     >
       {title && (

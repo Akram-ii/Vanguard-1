@@ -14,11 +14,11 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import HourglassTopIcon from '@mui/icons-material/HourglassTop';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
-import SchoolIcon from '@mui/icons-material/School';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { Presence, Session } from '../../shared/types';
 import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
+import { BrandLogo } from '../components/Brand';
 import { mapPresenceRow, supabase } from '../supabase';
 import { formatLongDate } from '../utils/date';
 
@@ -119,29 +119,11 @@ export function ScanPage() {
   const refused = state === 'refusee';
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#eef3f9', py: { xs: 3, md: 7 } }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', py: { xs: 3, md: 7 } }}>
       <Container maxWidth="sm">
         <Stack spacing={2.5}>
           <Stack direction="row" spacing={1.5} alignItems="center">
-            <Box
-              sx={{
-                width: 46,
-                height: 46,
-                borderRadius: 2,
-                bgcolor: 'primary.main',
-                color: 'white',
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              <SchoolIcon />
-            </Box>
-            <Box>
-              <Typography variant="h3">Appel QR</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Portail Universitaire · R2 Pédagogie
-              </Typography>
-            </Box>
+            <BrandLogo size={48} />
           </Stack>
 
           <Card>
@@ -157,7 +139,7 @@ export function ScanPage() {
                   dans cette page.
                 </Typography>
                 {session && (
-                  <Box sx={{ p: 2, borderRadius: 2, bgcolor: '#f6f9fc' }}>
+                  <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default' }}>
                     <Typography fontWeight={700}>{session.moduleIntitule}</Typography>
                     <Typography variant="body2" color="text.secondary">
                       {session.groupeLibelle} · {formatLongDate(session.jour)} ·{' '}

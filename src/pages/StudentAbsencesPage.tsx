@@ -21,6 +21,7 @@ import { apiFetch, downloadWithAuth } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
+import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
 
@@ -87,11 +88,31 @@ export function StudentAbsencesPage() {
     );
   }
 
+  if (!data) {
+    return (
+      <>
+        <PageHeader
+          title="Mes absences"
+          subtitle="Taux calculés sur les séances tenues. Un justificatif accepté retire l’absence du taux injustifié."
+          eyebrow="Assiduité · M2"
+        />
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {error || 'Les données d’assiduité ne sont pas disponibles pour ce compte.'}
+        </Alert>
+        <Alert severity="info">
+          La page « Mes absences » est réservée aux étudiants. Utilisez « Justificatifs &amp;
+          Assiduité » pour consulter la file de validation de votre périmètre.
+        </Alert>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
         title="Mes absences"
         subtitle="Taux calculés sur les séances tenues. Un justificatif accepté retire l’absence du taux injustifié."
+        eyebrow="Assiduité · M2"
       />
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -100,6 +121,67 @@ export function StudentAbsencesPage() {
           Vous dépassez le seuil d’absences injustifiées dans au moins un module. Déposez un
           justificatif ou contactez votre département.
         </Alert>
+      )}
+
+      {(data?.summaries.length || 0) > 0 && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.6fr) minmax(0, 1fr)' },
+            gap: 2,
+            mb: 4,
+          }}
+        >
+          <Card>
+            <CardContent>
+              <ChartHeader
+                eyebrow="Assiduité"
+                title="Taux injustifié vs seuil"
+                subtitle="Le repère sombre indique le seuil d’alerte configuré par module."
+                action={
+                  <Chip
+                    label={`${data?.summaries.filter((summary) => summary.alerte).length || 0} alerte(s)`}
+                    size="small"
+                    color={data?.summaries.some((summary) => summary.alerte) ? 'error' : 'success'}
+                    variant="outlined"
+                  />
+                }
+              />
+              <HorizontalBarChart
+                data={(data?.summaries || []).map((summary) => ({
+                  label: summary.moduleIntitule,
+                  value: Math.round(summary.tauxInjustifie * 100),
+                  marker: Math.round(summary.seuil * 100),
+                  color: summary.alerte ? chartPalette.red : chartPalette.green,
+                  hint: `${summary.moduleIntitule} : ${Math.round(summary.tauxInjustifie * 100)} % (seuil ${Math.round(summary.seuil * 100)} %)`,
+                }))}
+                unit=" %"
+                max={100}
+              />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <ChartHeader eyebrow="Absences" title="Répartition globale" subtitle="Justifiées vs injustifiées" />
+              <DonutChart
+                segments={[
+                  {
+                    label: 'Justifiées',
+                    value: (data?.summaries || []).reduce((sum, summary) => sum + summary.absencesJustifiees, 0),
+                    color: chartPalette.green,
+                  },
+                  {
+                    label: 'Injustifiées',
+                    value: (data?.summaries || []).reduce((sum, summary) => sum + summary.absencesInjustifiees, 0),
+                    color: chartPalette.red,
+                  },
+                ]}
+                centerValue={(data?.summaries || []).reduce((sum, summary) => sum + summary.absences, 0)}
+                centerLabel="absences"
+              />
+            </CardContent>
+          </Card>
+        </Box>
       )}
 
       <Typography variant="h2" sx={{ mb: 2 }}>

@@ -20,6 +20,7 @@ import type { AuditLog, SystemResilienceStatus } from '../../shared/types';
 import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
+import { BarChart, ChartHeader, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 
 export function AuditPage() {
@@ -70,11 +71,40 @@ export function AuditPage() {
     }
   }
 
+  const actionStats = Object.entries(
+    logs.reduce<Record<string, number>>((acc, log) => {
+      acc[log.action] = (acc[log.action] || 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label, value], index) => ({
+      label,
+      value,
+      color: [chartPalette.navy, chartPalette.azure, chartPalette.green, chartPalette.amber, chartPalette.red, chartPalette.muted][
+        index % 6
+      ],
+    }));
+
+  const today = new Date();
+  const activityByDay = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (6 - index));
+    const key = date.toISOString().slice(0, 10);
+    return {
+      label: date.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''),
+      value: logs.filter((log) => log.createdAt.slice(0, 10) === key).length,
+      color: index === 6 ? chartPalette.red : chartPalette.azure,
+    };
+  });
+
   return (
     <>
       <PageHeader
         title="Traçabilité & Résilience"
         subtitle="Journal horodaté des actions de validation et simulation du mode dégradé des API externes."
+        eyebrow="Gouvernance · N1 → N3"
         actions={
           <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => void load(false)}>
             Actualiser
@@ -129,6 +159,42 @@ export function AuditPage() {
         </CardContent>
       </Card>
 
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.1fr) minmax(0, 1fr)' },
+          gap: 2,
+          mb: 3,
+        }}
+      >
+        <Card>
+          <CardContent>
+            <ChartHeader
+              eyebrow="Activité"
+              title="Audit des 7 derniers jours"
+              subtitle="Volume d’actions horodatées, jour par jour."
+            />
+            <BarChart data={activityByDay} height={190} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <ChartHeader
+              eyebrow="Répartition"
+              title="Actions les plus fréquentes"
+              subtitle="Top 6 des actions enregistrées."
+            />
+            {actionStats.length > 0 ? (
+              <HorizontalBarChart data={actionStats} />
+            ) : (
+              <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+                Aucune action enregistrée.
+              </Typography>
+            )}
+          </CardContent>
+        </Card>
+      </Box>
+
       <Card>
         <CardContent>
           <Typography variant="h3" sx={{ mb: 2 }}>
@@ -141,40 +207,108 @@ export function AuditPage() {
           ) : logs.length === 0 ? (
             <Alert severity="info">Aucune entrée d’audit dans votre périmètre.</Alert>
           ) : (
-            <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Horodatage</TableCell>
-                    <TableCell>Action</TableCell>
-                    <TableCell>Acteur</TableCell>
-                    <TableCell>Entité</TableCell>
-                    <TableCell>Détails</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {logs.map((log) => (
-                    <TableRow key={log.id}>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        {new Date(log.createdAt).toLocaleString('fr-FR')}
-                      </TableCell>
-                      <TableCell>
-                        <Chip label={log.action} size="small" variant="outlined" color="primary" />
-                      </TableCell>
-                      <TableCell>{log.acteurNom}</TableCell>
-                      <TableCell>
-                        {log.entite} · {log.entiteId}
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="caption" color="text.secondary">
-                          {JSON.stringify(log.metadata || {})}
+            <>
+              <Box sx={{ display: { xs: 'grid', md: 'none' }, gap: 1.25 }}>
+                {logs.map((log) => {
+                  const when = new Date(log.createdAt);
+                  return (
+                    <Box
+                      key={log.id}
+                      sx={{
+                        p: 1.5,
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        borderRadius: 2,
+                        backgroundColor: '#fff',
+                      }}
+                    >
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="flex-start"
+                        spacing={1}
+                      >
+                        <Chip
+                          label={log.action}
+                          size="small"
+                          variant="outlined"
+                          color="primary"
+                          sx={{ height: 22, fontSize: '0.68rem', maxWidth: '62%' }}
+                        />
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {when.toLocaleDateString('fr-FR')} ·{' '}
+                          {when.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
                         </Typography>
-                      </TableCell>
+                      </Stack>
+                      <Typography sx={{ mt: 0.75, fontWeight: 650, fontSize: '0.85rem' }}>
+                        {log.acteurNom}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: 'block', wordBreak: 'break-all' }}
+                      >
+                        {log.entite} · {log.entiteId}
+                      </Typography>
+                      {log.metadata && Object.keys(log.metadata).length > 0 && (
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{
+                            display: '-webkit-box',
+                            mt: 0.5,
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                            opacity: 0.8,
+                          }}
+                        >
+                          {JSON.stringify(log.metadata)}
+                        </Typography>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Box>
+              <Box sx={{ display: { xs: 'none', md: 'block' }, overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Horodatage</TableCell>
+                      <TableCell>Action</TableCell>
+                      <TableCell>Acteur</TableCell>
+                      <TableCell>Entité</TableCell>
+                      <TableCell>Détails</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Box>
+                  </TableHead>
+                  <TableBody>
+                    {logs.map((log) => (
+                      <TableRow key={log.id}>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                          {new Date(log.createdAt).toLocaleString('fr-FR')}
+                        </TableCell>
+                        <TableCell>
+                          <Chip label={log.action} size="small" variant="outlined" color="primary" />
+                        </TableCell>
+                        <TableCell>{log.acteurNom}</TableCell>
+                        <TableCell>
+                          {log.entite} · {log.entiteId}
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="caption" color="text.secondary">
+                            {JSON.stringify(log.metadata || {})}
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Box>
+            </>
           )}
         </CardContent>
       </Card>

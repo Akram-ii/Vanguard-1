@@ -19,9 +19,11 @@ import Divider from '@mui/material/Divider';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { alpha, useTheme } from '@mui/material/styles';
 import { Link as RouterLink } from 'react-router-dom';
 import type { Role, Session, SessionStatus, TimeSlot } from '../../shared/types';
+import { brand } from '../theme';
 import { formatLongDate, parseIso, todayIso } from '../utils/date';
 import {
   computeCalendarBounds,
@@ -54,9 +56,9 @@ export interface TimetableCalendarProps {
 }
 
 function statusAccent(status: SessionStatus, fallback: string): string {
-  if (status === 'brouillon') return '#b45309';
-  if (status === 'rattrapage') return '#0f766e';
-  if (status === 'annulee') return '#b42318';
+  if (status === 'brouillon') return brand.amber;
+  if (status === 'rattrapage') return brand.azure;
+  if (status === 'annulee') return brand.danger;
   return fallback;
 }
 
@@ -74,6 +76,7 @@ export function TimetableCalendar({
   onMoveSession,
 }: TimetableCalendarProps) {
   const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState<Session | null>(null);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
@@ -93,6 +96,9 @@ export function TimetableCalendar({
   const nowTop = ((nowMinutes - bounds.start) / 60) * HOUR_HEIGHT;
   const showNowLine = days.includes(today) && nowMinutes >= bounds.start && nowMinutes <= bounds.end;
   const todayIsoValue = todayIso();
+  const [mobileDay, setMobileDay] = useState<string>(
+    days.includes(todayIsoValue) ? todayIsoValue : days[0] || todayIsoValue,
+  );
 
   const grouped = useMemo(() => {
     const map = new Map<string, ReturnType<typeof layoutDaySessions>>();
@@ -134,6 +140,26 @@ export function TimetableCalendar({
     // Only reposition when the displayed week changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days[0]]);
+
+  useEffect(() => {
+    setMobileDay((current) =>
+      days.includes(current) ? current : days.includes(todayIsoValue) ? todayIsoValue : days[0] || todayIsoValue,
+    );
+  }, [days, todayIsoValue]);
+
+  const mobileDaySessions = useMemo(
+    () =>
+      sessions
+        .filter((session) => session.jour === mobileDay)
+        .sort(
+          (a, b) =>
+            a.creneau.debut.localeCompare(b.creneau.debut) ||
+            a.moduleIntitule.localeCompare(b.moduleIntitule),
+        ),
+    [sessions, mobileDay],
+  );
+
+  const mobileDayMeta = dayMeta.find((day) => day.iso === mobileDay);
 
   function slotFromPointer(event: DragEvent<HTMLDivElement>, session: Session): TimeSlot | null {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -206,6 +232,7 @@ export function TimetableCalendar({
 
   return (
     <>
+      {isDesktop ? (
       <Box
         className="timetable-calendar"
         sx={{
@@ -316,7 +343,7 @@ export function TimetableCalendar({
                   height: bodyHeight,
                   borderRight: '1px solid',
                   borderColor: 'divider',
-                  bgcolor: '#fbfcfe',
+                  bgcolor: 'background.default',
                 }}
               >
                 {hours.map((minute, index) => (
@@ -563,12 +590,238 @@ export function TimetableCalendar({
           </Box>
         </Box>
       </Box>
+      ) : (
+        <Box className="timetable-calendar-mobile">
+          <Box
+            sx={{
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: 3,
+              bgcolor: 'background.paper',
+              overflow: 'hidden',
+              boxShadow: '0 1px 2px rgba(15, 31, 51, 0.04)',
+            }}
+          >
+            <Box
+              sx={{
+                px: 1.5,
+                pt: 1.5,
+                pb: 1,
+                borderBottom: '1px solid',
+                borderColor: 'divider',
+                background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.045)} 0%, transparent 100%)`,
+              }}
+            >
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.25 }}>
+                <Box>
+                  <Typography variant="overline" color="text.secondary" sx={{ display: 'block' }}>
+                    Agenda
+                  </Typography>
+                  <Typography variant="h3">Ma semaine</Typography>
+                </Box>
+                <Chip label={`${sessions.length} séance(s)`} size="small" variant="outlined" />
+              </Stack>
+              <Box
+                role="tablist"
+                aria-label="Choisir un jour"
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${Math.max(1, dayMeta.length)}, minmax(0, 1fr))`,
+                  gap: 0.5,
+                  pb: 0.5,
+                }}
+              >
+                {dayMeta.map((day) => {
+                  const selectedDay = day.iso === mobileDay;
+                  return (
+                    <Box
+                      key={day.iso}
+                      role="tab"
+                      aria-selected={selectedDay}
+                      tabIndex={0}
+                      onClick={() => setMobileDay(day.iso)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setMobileDay(day.iso);
+                        }
+                      }}
+                      sx={{
+                        minWidth: 0,
+                        py: 0.75,
+                        px: 0.25,
+                        borderRadius: 2,
+                        textAlign: 'center',
+                        cursor: 'pointer',
+                        border: '1px solid',
+                        borderColor: selectedDay ? 'transparent' : 'divider',
+                        bgcolor: selectedDay ? 'primary.main' : '#fff',
+                        color: selectedDay ? '#fff' : 'text.primary',
+                        boxShadow: selectedDay
+                          ? `0 8px 18px ${alpha(theme.palette.primary.main, 0.22)}`
+                          : 'none',
+                        transition: 'all 160ms ease',
+                        '&:focus-visible': {
+                          outline: `2px solid ${theme.palette.secondary.main}`,
+                          outlineOffset: 2,
+                        },
+                      }}
+                    >
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          display: 'block',
+                          textTransform: 'uppercase',
+                          fontWeight: 800,
+                          letterSpacing: '.04em',
+                          fontSize: 8.5,
+                          lineHeight: 1.4,
+                          color: selectedDay ? alpha('#fff', 0.8) : 'text.secondary',
+                        }}
+                      >
+                        {day.weekday.slice(0, 3)}
+                      </Typography>
+                      <Typography sx={{ fontWeight: 800, fontSize: 15, lineHeight: 1.25 }}>
+                        {day.dayNumber}
+                      </Typography>
+                      <Box
+                        sx={{
+                          mx: 'auto',
+                          mt: 0.4,
+                          width: 5,
+                          height: 5,
+                          borderRadius: '50%',
+                          bgcolor: selectedDay
+                            ? day.isToday
+                              ? 'secondary.light'
+                              : alpha('#fff', 0.6)
+                            : day.count
+                              ? 'primary.main'
+                              : 'transparent',
+                        }}
+                      />
+                    </Box>
+                  );
+                })}
+              </Box>
+            </Box>
+            <Box sx={{ p: 1.5 }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.25 }}>
+                <Typography variant="h3" sx={{ textTransform: 'capitalize' }}>
+                  {mobileDayMeta ? formatLongDate(mobileDay) : ''}
+                </Typography>
+                <Chip
+                  size="small"
+                  label={`${mobileDaySessions.length}`}
+                  color={mobileDaySessions.length ? 'primary' : 'default'}
+                  variant={mobileDaySessions.length ? 'filled' : 'outlined'}
+                />
+              </Stack>
+              {mobileDaySessions.length === 0 ? (
+                <Box sx={{ py: 4, textAlign: 'center' }}>
+                  <CalendarMonthIcon sx={{ fontSize: 34, color: 'text.disabled', mb: 1 }} />
+                  <Typography variant="body2" color="text.secondary">
+                    Aucune séance ce jour.
+                  </Typography>
+                </Box>
+              ) : (
+                <Stack spacing={1.25}>
+                  {mobileDaySessions.map((session) => {
+                    const accent = statusAccent(session.statut, theme.palette.primary.main);
+                    const background =
+                      session.statut === 'brouillon'
+                        ? alpha(theme.palette.warning.main, 0.08)
+                        : session.statut === 'rattrapage'
+                          ? alpha(theme.palette.secondary.main, 0.08)
+                          : session.statut === 'annulee'
+                            ? alpha(theme.palette.error.main, 0.07)
+                            : alpha(theme.palette.primary.main, 0.06);
+                    return (
+                      <Box
+                        key={session.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={buildSessionAriaLabel(session)}
+                        onClick={() => openSession(session)}
+                        onKeyDown={(event) => handleCardKeyDown(event, session)}
+                        sx={{
+                          p: 1.4,
+                          borderRadius: 2.5,
+                          border: '1px solid',
+                          borderColor: alpha(accent, 0.22),
+                          borderLeft: `4px solid ${accent}`,
+                          bgcolor: background,
+                          cursor: 'pointer',
+                          opacity: session.statut === 'annulee' ? 0.75 : 1,
+                          '&:active': { transform: 'scale(0.995)' },
+                          '&:focus-visible': { outline: `2px solid ${accent}`, outlineOffset: 2 },
+                        }}
+                      >
+                        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                            <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  fontWeight: 850,
+                                  color: accent,
+                                  fontVariantNumeric: 'tabular-nums',
+                                  fontSize: 11,
+                                }}
+                              >
+                                {session.creneau.debut} – {session.creneau.fin}
+                              </Typography>
+                              <StatusChip value={session.statut} />
+                            </Stack>
+                            <Typography fontWeight={750} sx={{ mt: 0.4, lineHeight: 1.3 }}>
+                              {session.moduleIntitule}
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ display: 'block', mt: 0.25 }}
+                            >
+                              {session.type} · {session.groupeLibelle} · {session.salleCode}
+                            </Typography>
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              alignItems="center"
+                              sx={{ mt: 0.4, color: 'text.secondary' }}
+                            >
+                              <PersonOutlineIcon sx={{ fontSize: 13 }} />
+                              <Typography variant="caption" noWrap>
+                                {session.enseignantNom}
+                              </Typography>
+                            </Stack>
+                          </Box>
+                          <Tooltip title="Voir le détail">
+                            <VisibilityIcon sx={{ fontSize: 18, color: alpha(accent, 0.7), flexShrink: 0 }} />
+                          </Tooltip>
+                        </Stack>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              )}
+            </Box>
+          </Box>
+        </Box>
+      )}
 
-      {canEdit && (
+      {canEdit && isDesktop && (
         <Alert severity="info" icon={false} sx={{ mt: 1.5 }} className="no-print">
           <Typography variant="body2">
             <strong>Glissez-déposez</strong> un brouillon pour le déplacer dans la semaine. Les
             séances publiées sont verrouillées ; utilisez le rattrapage ou le remplacement.
+          </Typography>
+        </Alert>
+      )}
+      {canEdit && !isDesktop && (
+        <Alert severity="info" icon={false} sx={{ mt: 1.5 }} className="no-print">
+          <Typography variant="body2">
+            Appuyez sur un brouillon pour l’ouvrir et le modifier. La vue agenda remplace la grille
+            pour éviter tout défilement horizontal sur mobile.
           </Typography>
         </Alert>
       )}
@@ -634,8 +887,7 @@ export function TimetableCalendar({
                 </Stack>
                 <Divider />
                 <Typography variant="caption" color="text.secondary">
-                  Département {selected.departement} · {selected.faculte} · Semestre{' '}
-                  {selected.semestre}
+                  {selected.departement} · {selected.faculte} · Semestre {selected.semestre}
                 </Typography>
               </Stack>
             </DialogContent>

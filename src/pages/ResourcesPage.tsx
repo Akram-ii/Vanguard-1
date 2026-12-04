@@ -25,7 +25,6 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
-import BarChartIcon from '@mui/icons-material/BarChart';
 import DownloadIcon from '@mui/icons-material/Download';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -47,6 +46,7 @@ import type {
 import { apiFetch, downloadWithAuth } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
+import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 
 interface Catalog {
@@ -189,6 +189,25 @@ export function ResourcesPage() {
     [resources],
   );
 
+  const typeSegments = (Object.keys(TYPE_LABELS) as ResourceType[]).map((type, index) => ({
+    label: TYPE_LABELS[type],
+    value: resources.filter((resource) => resource.type === type).length,
+    color: [chartPalette.navy, chartPalette.azure, chartPalette.green, chartPalette.amber, chartPalette.red][
+      index % 5
+    ],
+  }));
+
+  const downloadBars = [...resources]
+    .sort((a, b) => (b.telechargements || 0) - (a.telechargements || 0))
+    .slice(0, 6)
+    .map((resource, index) => ({
+      label: resource.intitule,
+      value: resource.telechargements || 0,
+      color: [chartPalette.azure, chartPalette.navy, chartPalette.green, chartPalette.amber, chartPalette.red, chartPalette.muted][
+        index % 6
+      ],
+    }));
+
   async function submitUpload(event: FormEvent) {
     event.preventDefault();
     if (!file) return;
@@ -279,6 +298,7 @@ export function ResourcesPage() {
       <PageHeader
         title="Ressources pédagogiques"
         subtitle="Arborescence Spécialité → Niveau → Module · contrôle d’accès RBAC serveur et versionnement."
+        eyebrow="Ressources · M3"
         actions={
           canUpload ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setUploadOpen(true)}>
@@ -419,18 +439,44 @@ export function ResourcesPage() {
 
         <Box>
           {(role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
-            <Card sx={{ mb: 2 }}>
-              <CardContent>
-                <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <BarChartIcon color="primary" />
-                  <Typography fontWeight={700}>
-                    Statistiques du module ({selectedModule?.id || '—'}) :
-                  </Typography>
-                  <Chip label={`${resources.length} ressource(s)`} size="small" color="primary" variant="outlined" />
-                  <Chip label={`${totalDownloads} téléchargement(s) cumulés`} size="small" color="secondary" variant="outlined" />
-                </Stack>
-              </CardContent>
-            </Card>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.45fr) minmax(0, 1fr)' },
+                gap: 2,
+                mb: 2,
+              }}
+            >
+              <Card>
+                <CardContent>
+                  <ChartHeader
+                    eyebrow="Usage"
+                    title="Téléchargements par ressource"
+                    subtitle={`${resources.length} ressource(s) · ${totalDownloads} téléchargement(s) cumulés`}
+                  />
+                  {downloadBars.length > 0 ? (
+                    <HorizontalBarChart data={downloadBars} />
+                  ) : (
+                    <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
+                      Aucune ressource pour ce module.
+                    </Typography>
+                  )}
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent>
+                  <ChartHeader eyebrow="Typologie" title="Types de ressources" subtitle="Répartition du module sélectionné." />
+                  <DonutChart
+                    segments={typeSegments}
+                    size={138}
+                    thickness={15}
+                    stacked
+                    centerValue={resources.length}
+                    centerLabel="ressources"
+                  />
+                </CardContent>
+              </Card>
+            </Box>
           )}
 
           {loading ? (

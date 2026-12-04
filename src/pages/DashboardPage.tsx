@@ -5,7 +5,6 @@ import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
-import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -15,15 +14,31 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import DeleteIcon from '@mui/icons-material/Delete';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import BadgeIcon from '@mui/icons-material/Badge';
+import InsightsIcon from '@mui/icons-material/Insights';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
+import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import { Link as RouterLink } from 'react-router-dom';
 import type { AbsenceDashboard, Cv, Justification, Memoire, MemoireStatut, Module, ModuleAffectation, Publication, Role, Voeu, VoeuCampaign, VoeuStats } from '../../shared/types';
 import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { SessionCard } from '../components/SessionCard';
+import {
+  BarChart,
+  ChartHeader,
+  DonutChart,
+  HorizontalBarChart,
+  ProgressRing,
+  StatCard,
+  chartPalette,
+} from '../components/charts';
+import { brand } from '../theme';
 import { useSessions } from '../hooks/useSessions';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
-import { todayIso } from '../utils/date';
+import { todayIso, parseIso } from '../utils/date';
 
 const ROLE_DESCRIPTION: Record<Role, string> = {
   A1: 'Vous consultez votre emploi du temps, vos absences et vos ressources. Aucune note n’est saisie ici.',
@@ -305,11 +320,62 @@ export function DashboardPage() {
   ) || 0;
   const alerts = absences?.summaries.filter((summary) => summary.alerte).length || 0;
 
+  const weekdayData = useMemo(() => {
+    const labels = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+    const todayIndex = (parseIso(todayIso()).getDay() + 6) % 7;
+    return labels.map((label, index) => {
+      const value = sessions.filter((session) => {
+        const dayIndex = (parseIso(session.jour).getDay() + 6) % 7;
+        return dayIndex === index;
+      }).length;
+      return {
+        label,
+        value,
+        color: index === todayIndex ? chartPalette.red : chartPalette.navy,
+        hint: `${label} : ${value} séance(s)`,
+      };
+    });
+  }, [sessions]);
+
+  const typeSegments = useMemo(
+    () => [
+      { label: 'CM', value: sessions.filter((session) => session.type === 'CM').length, color: chartPalette.navy },
+      { label: 'TD', value: sessions.filter((session) => session.type === 'TD').length, color: chartPalette.azure },
+      { label: 'TP', value: sessions.filter((session) => session.type === 'TP').length, color: chartPalette.green },
+    ],
+    [sessions],
+  );
+
+  const absenceTotals = useMemo(() => {
+    const summaries = absences?.summaries || [];
+    return {
+      justified: summaries.reduce((sum, summary) => sum + summary.absencesJustifiees, 0),
+      unjustified: summaries.reduce((sum, summary) => sum + summary.absencesInjustifiees, 0),
+    };
+  }, [absences]);
+
+  const memoireSegments = useMemo(() => {
+    const labels: Record<string, string> = {
+      sujet_propense: 'Sujet proposé',
+      sujet_valide: 'Sujet validé',
+      redaction: 'Rédaction',
+      presoutenance: 'Pré-soutenance',
+      depot: 'Dépôt',
+    };
+    const colors = [chartPalette.navy, chartPalette.azure, chartPalette.green, chartPalette.amber, chartPalette.red];
+    return MEMOIRE_STATUTS.map((statut, index) => ({
+      label: labels[statut] || statut,
+      value: memoires.filter((memoire) => memoire.statut === statut).length,
+      color: colors[index % colors.length],
+    }));
+  }, [memoires]);
+
   return (
     <>
       <PageHeader
-        title={`Bonjour ${profile?.nom?.split(' ')[0] || 'à vous'}`}
+        title={`Bonjour ${profile?.nom || 'à vous'}`}
         subtitle={ROLE_DESCRIPTION[role || 'A1']}
+        eyebrow="Tableau de bord · PUI"
         actions={
           <>
             <Button component={RouterLink} to="/emploi-du-temps" variant="contained" startIcon={<CalendarMonthIcon />}>
@@ -332,82 +398,50 @@ export function DashboardPage() {
           mb: 3,
         }}
       >
-        <Card>
-          <CardContent>
-            <Typography variant="caption" color="text.secondary">
-              Profil
-            </Typography>
-            <Typography variant="h3" sx={{ mt: 0.5 }}>
-              {role}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              {claims?.departement || 'Périmètre global'}
-            </Typography>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
-            <Typography variant="caption" color="text.secondary">
-              Séances visibles
-            </Typography>
-            <Typography variant="h3" sx={{ mt: 0.5 }}>
-              {sessionsLoading ? '…' : sessions.length}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              {drafts > 0 ? `${drafts} brouillon(s) à publier` : 'Aucun brouillon en attente'}
-            </Typography>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Profil"
+          value={role}
+          helper={claims?.departement || 'Périmètre global'}
+          icon={<BadgeIcon />}
+          accent={brand.red}
+        />
+        <StatCard
+          label="Séances visibles"
+          value={sessionsLoading ? '…' : sessions.length}
+          helper={drafts > 0 ? `${drafts} brouillon(s) à publier` : 'Aucun brouillon en attente'}
+          icon={<CalendarMonthIcon />}
+          accent={brand.azure}
+          spark={weekdayData.map((item) => item.value)}
+        />
         {role === 'A1' ? (
           <>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Taux d’absence injustifiée max.
-                </Typography>
-                <Typography variant="h3" sx={{ mt: 0.5 }}>
-                  {Math.round(maxRate * 100)} %
-                </Typography>
-                <LinearProgress
-                  variant="determinate"
-                  value={Math.min(100, maxRate * 100)}
-                  color={alerts > 0 ? 'error' : maxRate > 0.15 ? 'warning' : 'success'}
-                  sx={{ mt: 1, height: 8, borderRadius: 4 }}
-                />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Module(s) en alerte
-                </Typography>
-                <Typography variant="h3" sx={{ mt: 0.5 }}>
-                  {alerts}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Seuil calculé sur les absences injustifiées.
-                </Typography>
-              </CardContent>
-            </Card>
+            <StatCard
+              label="Taux injustifié max."
+              value={`${Math.round(maxRate * 100)} %`}
+              helper={alerts > 0 ? `${alerts} module(s) au-dessus du seuil` : 'Sous le seuil d’alerte'}
+              icon={<InsightsIcon />}
+              accent={alerts > 0 ? brand.red : brand.green}
+            />
+            <StatCard
+              label="Module(s) en alerte"
+              value={alerts}
+              helper="Calculé sur les absences injustifiées"
+              icon={<WarningAmberIcon />}
+              accent={alerts > 0 ? brand.amber : brand.green}
+            />
           </>
         ) : role === 'A2' ? (
           <>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Prochaine séance
-                </Typography>
-                <Typography variant="h3" sx={{ mt: 0.5 }}>
-                  {upcoming[0]?.creneau.debut || '—'}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" noWrap>
-                  {upcoming[0]?.moduleIntitule || 'Aucune séance à venir'}
-                </Typography>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
+            <StatCard
+              label="Prochaine séance"
+              value={upcoming[0]?.creneau.debut || '—'}
+              helper={upcoming[0]?.moduleIntitule || 'Aucune séance à venir'}
+              icon={<AccessTimeIcon />}
+              accent={brand.azure}
+            />
+            <Card sx={{ height: '100%' }}>
+              <CardContent sx={{ py: 2.25, display: 'flex', flexDirection: 'column', height: '100%' }}>
+                <Typography variant="overline" color="text.secondary">
                   Action rapide
                 </Typography>
                 {upcoming[0] ? (
@@ -415,7 +449,8 @@ export function DashboardPage() {
                     component={RouterLink}
                     to={`/seances/${upcoming[0].id}/appel`}
                     variant="contained"
-                    sx={{ mt: 1 }}
+                    color="secondary"
+                    sx={{ mt: 1.5 }}
                     fullWidth
                   >
                     Appel de la séance
@@ -430,34 +465,113 @@ export function DashboardPage() {
           </>
         ) : (
           <>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Justificatifs en attente
-                </Typography>
-                <Typography variant="h3" sx={{ mt: 0.5 }}>
-                  {pending.length}
-                </Typography>
-                <Button component={RouterLink} to="/justificatifs" size="small" sx={{ mt: 1, px: 0 }} endIcon={<ArrowForwardIcon />}>
-                  Ouvrir la file
-                </Button>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Rôle et périmètre
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-                  <Chip label={role || ''} color="primary" size="small" />
-                  <Chip label={claims?.departement || 'Global'} size="small" variant="outlined" />
-                  <Chip label={claims?.faculte || 'Toutes facultés'} size="small" variant="outlined" />
-                </Stack>
-              </CardContent>
-            </Card>
+            <StatCard
+              label="Justificatifs en attente"
+              value={pending.length}
+              helper="File de validation N1"
+              icon={<TaskAltIcon />}
+              accent={pending.length > 0 ? brand.amber : brand.green}
+            />
+            <StatCard
+              label="Périmètre"
+              value={claims?.departement || 'Global'}
+              helper={claims?.faculte || 'Toutes facultés'}
+              icon={<PeopleOutlineIcon />}
+              accent={brand.navy}
+            />
           </>
         )}
       </Box>
+
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.55fr) minmax(0, 1fr)' },
+          gap: 2,
+          mb: 3,
+        }}
+      >
+        <Card>
+          <CardContent>
+            <ChartHeader
+              eyebrow="Vue d’ensemble"
+              title="Rythme hebdomadaire"
+              subtitle="Séances visibles par jour de la semaine."
+              action={<Chip label={`${sessions.length} séance(s)`} size="small" variant="outlined" />}
+            />
+            <BarChart data={weekdayData} height={210} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <ChartHeader eyebrow="Répartition" title="Types de séance" subtitle="CM · TD · TP" />
+            <DonutChart
+              segments={typeSegments}
+              size={158}
+              centerValue={sessions.length}
+              centerLabel="séances"
+            />
+          </CardContent>
+        </Card>
+      </Box>
+
+      {role === 'A1' && absences && absences.summaries.length > 0 && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.55fr) minmax(0, 1fr)' },
+            gap: 2,
+            mb: 3,
+          }}
+        >
+          <Card>
+            <CardContent>
+              <ChartHeader
+                eyebrow="Assiduité"
+                title="Taux injustifié vs seuil"
+                subtitle="Le repère sombre indique le seuil configuré pour chaque module."
+              />
+              <HorizontalBarChart
+                data={absences.summaries.map((summary) => ({
+                  label: summary.moduleIntitule,
+                  value: Math.round(summary.tauxInjustifie * 100),
+                  marker: Math.round(summary.seuil * 100),
+                  color: summary.alerte ? chartPalette.red : chartPalette.green,
+                  hint: `${summary.moduleIntitule} : ${Math.round(summary.tauxInjustifie * 100)} % (seuil ${Math.round(summary.seuil * 100)} %)`,
+                }))}
+                unit=" %"
+                max={100}
+              />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <ChartHeader eyebrow="Absences" title="Répartition" subtitle="Justifiées vs injustifiées" />
+              <DonutChart
+                segments={[
+                  { label: 'Justifiées', value: absenceTotals.justified, color: chartPalette.green },
+                  { label: 'Injustifiées', value: absenceTotals.unjustified, color: chartPalette.red },
+                ]}
+                centerValue={absenceTotals.justified + absenceTotals.unjustified}
+                centerLabel="absences"
+              />
+            </CardContent>
+          </Card>
+        </Box>
+      )}
+
+      {role === 'A2' && memoires.length > 0 && (
+        <Card sx={{ mb: 3 }}>
+          <CardContent>
+            <ChartHeader
+              eyebrow="Encadrement"
+              title="Avancement des mémoires"
+              subtitle="Répartition des mémoires par jalon du parcours."
+            />
+            <HorizontalBarChart data={memoireSegments} />
+          </CardContent>
+        </Card>
+      )}
 
       {(role === 'N1' || role === 'N2' || role === 'N3') && pending.length > 0 && (
         <Alert
@@ -532,9 +646,28 @@ export function DashboardPage() {
                       </Stack>
                     </Stack>
                     {stats?.campagneId === campaign.id && (
-                      <Typography variant="body2" sx={{ mt: 1 }}>
-                        Vœux reçus : {stats.submitted} / {stats.expectedTeachers} enseignant(s) — taux {Math.round(stats.taux * 100)} %
-                      </Typography>
+                      <Stack
+                        direction={{ xs: 'column', sm: 'row' }}
+                        spacing={2.5}
+                        alignItems="center"
+                        sx={{ mt: 2, pt: 2, borderTop: '1px dashed', borderColor: 'divider' }}
+                      >
+                        <ProgressRing
+                          value={Math.round(stats.taux * 100)}
+                          size={104}
+                          thickness={10}
+                          color={stats.taux >= 0.75 ? brand.green : stats.taux >= 0.4 ? brand.azure : brand.amber}
+                          caption="vœux"
+                        />
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="subtitle1">
+                            {stats.submitted} / {stats.expectedTeachers} enseignant(s) ont répondu
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            Taux de participation à la campagne du module {stats.moduleId}.
+                          </Typography>
+                        </Box>
+                      </Stack>
                     )}
                   </CardContent>
                 </Card>

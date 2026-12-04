@@ -28,6 +28,8 @@ import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
+import { ChartHeader, DonutChart } from '../components/charts';
+import { brand } from '../theme';
 import { usePresences } from '../hooks/usePresences';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
@@ -255,6 +257,7 @@ export function AttendancePage() {
       <PageHeader
         title="Liste d’appel"
         subtitle={`${session.moduleIntitule} · ${session.groupeLibelle} · ${formatLongDate(session.jour)}`}
+        eyebrow="Présences · M2"
         actions={
           <Button component={RouterLink} to="/emploi-du-temps" startIcon={<ArrowBackIcon />}>
             Retour à l’EDT
@@ -330,7 +333,7 @@ export function AttendancePage() {
                   spacing={1}
                   alignItems={{ xs: 'stretch', sm: 'center' }}
                   justifyContent="space-between"
-                  sx={{ p: 1.25, border: '1px solid #e3e8ef', borderRadius: 2 }}
+                  sx={{ p: 1.25, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}
                 >
                   <Box>
                     <Typography fontWeight={600}>{student.nom}</Typography>
@@ -383,6 +386,25 @@ export function AttendancePage() {
         </Card>
 
         <Stack spacing={2}>
+          <Card>
+            <CardContent>
+              <ChartHeader
+                eyebrow="Séance en cours"
+                title="Participation"
+                subtitle={`${localPresents} présent(s) · ${localAbsences} absent(s)`}
+              />
+              <DonutChart
+                segments={[
+                  { label: 'Présents', value: localPresents, color: brand.green },
+                  { label: 'Absents', value: localAbsences, color: brand.red },
+                ]}
+                size={138}
+                thickness={15}
+                centerValue={localPresents + localAbsences}
+                centerLabel="étudiants"
+              />
+            </CardContent>
+          </Card>
           {pendingScans.length > 0 && (
             <Card sx={{ borderColor: 'warning.main', borderWidth: 2 }}>
               <CardContent>
@@ -395,7 +417,7 @@ export function AttendancePage() {
                 </Typography>
                 <Stack spacing={1.5}>
                   {pendingScans.map((presence) => (
-                    <Box key={presence.id} sx={{ p: 1.25, border: '1px solid #e3e8ef', borderRadius: 2 }}>
+                    <Box key={presence.id} sx={{ p: 1.25, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
                       <Typography fontWeight={700}>{presence.etudiantNom}</Typography>
                       <Typography variant="caption" color="text.secondary">
                         Scan à {new Date(presence.horodatage).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
