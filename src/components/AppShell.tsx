@@ -51,6 +51,7 @@ import { brand, fonts } from '../theme';
 import { BrandLogo } from './Brand';
 import { NotificationBell } from './NotificationBell';
 import { BrowserNotifPrompt } from './BrowserNotifications';
+import { Copilot } from './Copilot';
 
 const DRAWER_WIDTH = 264;
 const DRAWER_COLLAPSED_WIDTH = 80;
@@ -377,6 +378,7 @@ export function AppShell() {
               </Button>
             </Tooltip>
           )}
+          <Copilot />
           <NotificationBell />
           <IconButton
             onClick={(event) => setUserMenu(event.currentTarget)}
