@@ -81,6 +81,8 @@ import {
   SCOPE_LABELS,
 } from '../services/delegations.js';
 import { writeAudit } from '../services/audit.js';
+import { previewTeacherReminders, sendTeacherReminders } from '../services/teacherReminders.js';
+import { REMINDER_KINDS, type ReminderKind } from '../reminderContent.js';
 import { DELEGATION_SCOPES } from '../../shared/types.js';
 
 const router = Router();
@@ -623,6 +625,35 @@ router.post(
       metadata: { adjoint: delegation.delegataireNom },
     });
     res.json(delegation);
+  }),
+);
+
+// ===== Relances des enseignants par le chef de département =====
+
+const reminderKindOf = (value: unknown): ReminderKind => {
+  const kind = String(value) as ReminderKind;
+  if (!REMINDER_KINDS.includes(kind)) throw new HttpError(404, 'Type de relance inconnu.');
+  return kind;
+};
+const reminderWeekOf = (value: unknown) => (value === 'next' ? 'next' : 'current');
+
+router.get(
+  '/relances/:kind',
+  asyncHandler(async (req, res) => {
+    res.json(await previewTeacherReminders(actorOf(req), reminderKindOf(req.params.kind), reminderWeekOf(req.query.week)));
+  }),
+);
+
+const reminderSendSchema = z.object({
+  week: z.enum(['current', 'next']).optional(),
+  teacherIds: z.array(z.string().min(1)).min(1).max(500),
+});
+
+router.post(
+  '/relances/:kind',
+  asyncHandler(async (req, res) => {
+    const input = parse(reminderSendSchema, req.body);
+    res.json(await sendTeacherReminders(actorOf(req), reminderKindOf(req.params.kind), input.week || 'current', input.teacherIds));
   }),
 );
 

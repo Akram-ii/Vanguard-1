@@ -9,7 +9,7 @@ import { notifyUser } from './notifications.js';
 import { emailUser, longDate } from './mailer.js';
 import { getAttributedRoomCodes, loadCalendarContext } from './settings.js';
 
-function mapEmd(row: Record<string, unknown>): Emd {
+export function mapEmd(row: Record<string, unknown>): Emd {
   const arr = (value: unknown) => (Array.isArray(value) ? value.map((v) => String(v)) : []);
   return {
     id: String(row.id),

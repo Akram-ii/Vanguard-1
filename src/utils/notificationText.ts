@@ -182,6 +182,21 @@ const TEMPLATES: Template[] = [
     en: (g) => `Your preference form for “${g[1]}” is not filled in yet${g[2] ? ` (deadline: ${g[2]})` : ''}.`,
     ar: (g) => `بطاقة رغباتك لـ«${g[1]}» لم تُملأ بعد${g[2] ? ` (آخر أجل: ${g[2]})` : ''}.`,
   },
+  {
+    re: /^Semaine du (\S+) : (\d+) séance\(s\) prévue\(s\), (\d+) annulée\(s\)\.$/,
+    en: (g) => `Week of ${g[1]}: ${g[2]} session(s) scheduled, ${g[3]} cancelled.`,
+    ar: (g) => `أسبوع ${g[1]}: ${g[2]} حصة مبرمجة، ${g[3]} ملغاة.`,
+  },
+  {
+    re: /^(\d+) surveillance\(s\) à venir\. Prochaine : (.+) le (\S+) à (\S+)\.$/,
+    en: (g) => `${g[1]} upcoming supervision(s). Next: ${g[2]} on ${g[3]} at ${g[4]}.`,
+    ar: (g) => `${g[1]} حراسة قادمة. الأقرب: ${g[2]} يوم ${g[3]} على الساعة ${g[4]}.`,
+  },
+  {
+    re: /^Aucune ressource déposée pour : (.+)\.$/,
+    en: (g) => `No resource uploaded for: ${g[1]}.`,
+    ar: (g) => `لم يُرفع أي مورد لـ: ${g[1]}.`,
+  },
 ];
 
 export function translateNotificationMessage(message: string, lang: Lang): string {
@@ -195,6 +210,9 @@ export function translateNotificationMessage(message: string, lang: Lang): strin
 
 /** Titres fixes produits par le serveur (pour le dictionnaire i18n et les tests). */
 export const NOTIFICATION_TITLES = [
+  'Rappel : emploi du temps de la semaine',
+  'Rappel : surveillances d’EMD',
+  'Rappel : ressources à déposer',
   'Nouveau justificatif',
   'Justificatif accepté',
   'Justificatif refusé',

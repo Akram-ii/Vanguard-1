@@ -110,6 +110,17 @@ export function emailUser(uid: string, content: MailContent): void {
   })().catch(() => undefined);
 }
 
+/** Variante attendue : indique si l'e-mail est parti (false si pas d'adresse ou EmailJS absent). */
+export async function emailUserNow(uid: string, content: MailContent): Promise<boolean> {
+  try {
+    const to = await recipientOf(uid);
+    if (!to) return false;
+    return await sendEmail(to, content);
+  } catch {
+    return false;
+  }
+}
+
 /** Date lisible en français : « mardi 16 mars 2027 ». */
 export function longDate(iso: string): string {
   return new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
