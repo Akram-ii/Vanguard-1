@@ -12,7 +12,7 @@ export interface MailTableRow {
 export interface MailTable {
   columns: string[];
   rows: MailTableRow[];
-  /** Index des colonnes à ne pas couper (horaires, effectifs…). */
+  /** Index des colonnes à ne pas couyufyfjhpher (horaires, effectifs…). */
   nowrap?: number[];
 }
 
