@@ -114,7 +114,8 @@ export async function apiFetch<T>(
   return payload as T;
 }
 
-export async function downloadWithAuth(path: string, filename: string): Promise<void> {
+/** GET authentifié (même jeton, rafraîchissement et en-tête X-Delegation-Id que apiFetch). */
+async function fetchWithAuth(path: string): Promise<Response> {
   const token = await getAccessToken(false);
   let response = await fetch(`/api${path}`, {
     headers: authHeaders(token),
@@ -141,6 +142,11 @@ export async function downloadWithAuth(path: string, filename: string): Promise<
     }
     throw new ApiError(response.status, message);
   }
+  return response;
+}
+
+export async function downloadWithAuth(path: string, filename: string): Promise<void> {
+  const response = await fetchWithAuth(path);
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -150,4 +156,41 @@ export async function downloadWithAuth(path: string, filename: string): Promise<
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+export interface BlobUrlHandle {
+  /** URL locale (blob:) : jamais l'URL signée du stockage. */
+  url: string;
+  /** Type MIME effectivement utilisé pour l'aperçu. */
+  mimeType: string;
+  size: number;
+  revoke: () => void;
+}
+
+/**
+ * Télécharge un fichier protégé et renvoie une URL d'objet locale pour l'aperçu dans l'application.
+ * `mimeType` remplace le type renvoyé par le stockage (souvent application/octet-stream).
+ * Appeler `revoke()` quand l'aperçu est fermé.
+ */
+export async function fetchBlobUrl(
+  path: string,
+  options: { mimeType?: string } = {},
+): Promise<BlobUrlHandle> {
+  const response = await fetchWithAuth(path);
+  const raw = await response.blob();
+  const mimeType =
+    options.mimeType || raw.type || response.headers.get('content-type') || 'application/octet-stream';
+  const blob = raw.type === mimeType ? raw : new Blob([raw], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  let revoked = false;
+  return {
+    url,
+    mimeType,
+    size: blob.size,
+    revoke: () => {
+      if (revoked) return;
+      revoked = true;
+      URL.revokeObjectURL(url);
+    },
+  };
 }
