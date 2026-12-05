@@ -16,6 +16,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import SupervisorAccountIcon from '@mui/icons-material/SupervisorAccount';
 import type { AuditLog, SystemResilienceStatus } from '../../shared/types';
 import { apiFetch } from '../api';
 import { useAuth } from '../auth/AuthProvider';
@@ -25,11 +26,35 @@ import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 import { AuditDetails, auditActionLabel } from '../components/AuditDetails';
 
+/** Acteur réel, et chef de département pour le compte duquel il a agi (délégation). */
+function ActorCell({ log }: { log: AuditLog }) {
+  const { tr } = useI18n();
+  return (
+    <Box>
+      <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.85rem' }}>
+        {log.acteurNom}
+      </Typography>
+      {log.pourCompteDeNom && (
+        <Box sx={{ mt: 0.25 }}>
+          <Chip
+            size="small"
+            icon={<SupervisorAccountIcon />}
+            label={`${tr('Adjoint, pour le compte de')} ${log.pourCompteDeNom}`}
+            sx={{ height: 22, fontSize: '0.68rem', maxWidth: '100%' }}
+          />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
 export function AuditPage() {
   const { role } = useAuth();
   const { lang, tr } = useI18n();
   const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
-  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [allLogs, setLogs] = useState<AuditLog[]>([]);
+  const [onlyDelegated, setOnlyDelegated] = useState(false);
+  const logs = onlyDelegated ? allLogs.filter((log) => log.pourCompteDeNom) : allLogs;
   const [resilience, setResilience] = useState<SystemResilienceStatus>({
     r13Degraded: false,
     progresDegraded: false,
@@ -197,9 +222,15 @@ export function AuditPage() {
 
       <Card>
         <CardContent>
-          <Typography variant="h3" sx={{ mb: 2 }}>
-            {tr('Journal d’audit horodaté')} ({logs.length})
-          </Typography>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+            <Typography variant="h3">
+              {tr('Journal d’audit horodaté')} ({logs.length})
+            </Typography>
+            <FormControlLabel
+              control={<Switch checked={onlyDelegated} onChange={(e) => setOnlyDelegated(e.target.checked)} />}
+              label={tr('Actions faites par délégation')}
+            />
+          </Stack>
           {loading ? (
             <Box sx={{ display: 'grid', placeItems: 'center', py: 6 }}>
               <CircularProgress />
@@ -244,9 +275,9 @@ export function AuditPage() {
                           {when.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                         </Typography>
                       </Stack>
-                      <Typography sx={{ mt: 0.75, fontWeight: 600, fontSize: '0.85rem' }}>
-                        {log.acteurNom}
-                      </Typography>
+                      <Box sx={{ mt: 0.75 }}>
+                        <ActorCell log={log} />
+                      </Box>
                       <Typography
                         variant="caption"
                         color="text.secondary"
@@ -283,7 +314,9 @@ export function AuditPage() {
                         <TableCell>
                           <Chip label={tr(auditActionLabel(log.action))} size="small" variant="outlined" color="primary" />
                         </TableCell>
-                        <TableCell>{log.acteurNom}</TableCell>
+                        <TableCell>
+                          <ActorCell log={log} />
+                        </TableCell>
                         <TableCell>
                           {log.entite} · {log.entiteId}
                         </TableCell>

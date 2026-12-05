@@ -133,6 +133,7 @@ async function clearData(): Promise<void> {
   ]);
   // Tables des extensions (migrations 0012 à 0017) : ignorées si la migration n'est pas appliquée.
   const optionalTables: { name: string; col: string }[] = [
+    { name: 'delegations', col: 'id' },
     { name: 'affectations', col: 'id' },
     { name: 'voeux', col: 'id' },
     { name: 'campagnes_voeux', col: 'id' },
@@ -1120,6 +1121,25 @@ async function main(): Promise<void> {
     teacherAbsences: teacherAbsenceSeeds,
     futureSessions: sessions.filter((s) => s.id.startsWith('SEANCE-W-')),
   });
+
+  // Délégation de démonstration (migration 0020) : le chef du département Informatique délègue
+  // l'emploi du temps, les EMD et les absences à Dr. Leila Mansouri, son adjointe pédagogique.
+  if (!DRY) {
+    await supabase.from('delegations').delete().eq('id', 'DELEG-DEMO-INFO');
+    const { error: delegError } = await supabase.from('delegations').insert({
+      id: 'DELEG-DEMO-INFO',
+      departement: DEPT_INFO,
+      faculte: FACULTY,
+      delegant_id: demoN1.uid,
+      delegataire_id: demoTeacher2.uid,
+      perimetres: ['edt', 'emd', 'absences', 'enseignants'],
+      date_debut: new Date().toISOString().slice(0, 10),
+      date_fin: null,
+      motif: 'Adjointe chargée de la pédagogie',
+      statut: 'active',
+    });
+    if (delegError) console.warn(`Délégation de démo ignorée (migration 0020 appliquée ?) : ${delegError.message}`);
+  }
 
   console.log('Seed terminé.');
   console.log('Comptes de démo (mot de passe : Demo123!) :');

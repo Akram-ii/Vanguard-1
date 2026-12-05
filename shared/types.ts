@@ -208,6 +208,53 @@ export interface AuditLog {
   entiteId: string;
   metadata?: Record<string, unknown>;
   createdAt: string;
+  /** Action faite par délégation : chef de département pour le compte duquel l'acteur a agi. */
+  delegationId?: string | null;
+  pourCompteDeId?: string | null;
+  pourCompteDeNom?: string | null;
+}
+
+/** Périmètres de droits R2 que le chef de département peut déléguer à son adjoint. */
+export type DelegationScope = 'edt' | 'emd' | 'absences' | 'enseignants' | 'voeux' | 'dettes' | 'parametres';
+
+export const DELEGATION_SCOPES: DelegationScope[] = ['edt', 'emd', 'absences', 'enseignants', 'voeux', 'dettes', 'parametres'];
+
+export const DELEGATION_SCOPE_LABELS: Record<DelegationScope, string> = {
+  edt: 'Emploi du temps, rattrapages et calendrier',
+  emd: 'Examens (EMD) et surveillances',
+  absences: 'Absences étudiants, justificatifs et exclusions',
+  enseignants: 'Absences des enseignants et remplacements',
+  voeux: 'Vœux et affectation des charges',
+  dettes: 'Dettes (modules en dette)',
+  parametres: 'Paramètres du département',
+};
+
+export interface Delegation {
+  id: string;
+  departement: string;
+  delegantId: string;
+  delegantNom: string;
+  delegataireId: string;
+  delegataireNom: string;
+  perimetres: DelegationScope[];
+  dateDebut: string;
+  dateFin: string | null;
+  motif: string | null;
+  statut: 'active' | 'revoquee';
+  /** Active et dans sa période de validité aujourd'hui. */
+  enVigueur: boolean;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+/** Délégation sous laquelle la requête est faite (mode « adjoint »). */
+export interface ActingDelegation {
+  id: string;
+  delegantId: string;
+  delegantNom: string;
+  perimetres: DelegationScope[];
+  roleReel: Role;
+  departementReel?: string;
 }
 
 export interface RateSummary {

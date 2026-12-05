@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { NotificationType } from '../../shared/types.js';
 import { supabase } from '../supabase.js';
 import { sendPushToUser } from './push.js';
+import { activeDelegateIds } from './delegations.js';
 
 export interface NotificationInput {
   type: NotificationType;
@@ -73,14 +74,16 @@ export async function notifyN1Department(
     .eq('profil', 'N1')
     .eq('departement', departement);
 
-  if (!users?.length) return;
+  // L'adjoint en vigueur reçoit aussi les alertes du chef de département.
+  const recipients = [...new Set([...(users || []).map((row) => String(row.id)), ...(await activeDelegateIds(departement))])];
+  if (!recipients.length) return;
 
   await Promise.all(
-    users.map((row) =>
+    recipients.map((id) =>
       notifyUser(
-        String(row.id),
+        id,
         input,
-        deterministicPrefix ? `${deterministicPrefix}_${row.id}` : undefined,
+        deterministicPrefix ? `${deterministicPrefix}_${id}` : undefined,
       ),
     ),
   );

@@ -11,6 +11,35 @@ export class ApiError extends Error {
   }
 }
 
+const DELEGATION_KEY = 'r2.delegationId';
+
+/** Délégation sous laquelle l'adjoint agit (mode « adjoint »), ou null en mode personnel. */
+export function getActingDelegationId(): string | null {
+  try {
+    return localStorage.getItem(DELEGATION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Change de mode puis recharge l'application avec les droits correspondants. */
+export function setActingDelegationId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(DELEGATION_KEY, id);
+    else localStorage.removeItem(DELEGATION_KEY);
+  } catch {
+    // Stockage indisponible : on reste en mode personnel.
+  }
+}
+
+function authHeaders(token: string, base?: HeadersInit): Headers {
+  const headers = new Headers(base);
+  headers.set('Authorization', `Bearer ${token}`);
+  const delegationId = getActingDelegationId();
+  if (delegationId) headers.set('X-Delegation-Id', delegationId);
+  return headers;
+}
+
 async function getAccessToken(forceRefresh = false): Promise<string> {
   if (!forceRefresh) {
     const { data } = await supabase.auth.getSession();
@@ -41,8 +70,7 @@ async function performFetch(
   options: RequestInit,
   token: string,
 ): Promise<Response> {
-  const headers = new Headers(options.headers);
-  headers.set('Authorization', `Bearer ${token}`);
+  const headers = authHeaders(token, options.headers);
   if (options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
@@ -89,14 +117,14 @@ export async function apiFetch<T>(
 export async function downloadWithAuth(path: string, filename: string): Promise<void> {
   const token = await getAccessToken(false);
   let response = await fetch(`/api${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: authHeaders(token),
   });
   if (response.status === 401) {
     try {
       const refreshedToken = await getAccessToken(true);
       if (refreshedToken !== token) {
         response = await fetch(`/api${path}`, {
-          headers: { Authorization: `Bearer ${refreshedToken}` },
+          headers: authHeaders(refreshedToken),
         });
       }
     } catch {

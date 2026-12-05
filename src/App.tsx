@@ -21,6 +21,7 @@ import { EditionsPage } from './pages/EditionsPage';
 import { StatsPage } from './pages/StatsPage';
 import { ChargesPage } from './pages/ChargesPage';
 import { CalendarPage } from './pages/CalendarPage';
+import { DelegationsPage } from './pages/DelegationsPage';
 
 export default function App() {
   const { user, claims, loading, error } = useAuth();
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="statistiques" element={<StatsPage />} />
         <Route path="charges" element={<ChargesPage />} />
         <Route path="calendrier" element={<CalendarPage />} />
+        <Route path="delegations" element={<DelegationsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

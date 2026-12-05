@@ -8,8 +8,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import type { AuthClaims, Role, UserProfile } from '../../shared/types';
-import { ApiError, apiFetch } from '../api';
+import type { ActingDelegation, AuthClaims, Delegation, Role, UserProfile } from '../../shared/types';
+import { ApiError, apiFetch, getActingDelegationId, setActingDelegationId } from '../api';
 import { supabase } from '../supabase';
 
 export interface AuthSessionUser {
@@ -21,6 +21,8 @@ interface MeResponse extends AuthClaims {
   uid: string;
   email?: string;
   profile: (UserProfile & { id: string }) | null;
+  delegation?: ActingDelegation | null;
+  delegationsRecues?: Delegation[];
 }
 
 interface AuthContextValue {
@@ -30,6 +32,11 @@ interface AuthContextValue {
   role: Role | null;
   loading: boolean;
   error: string | null;
+  /** Délégation sous laquelle l'utilisateur agit (mode adjoint), sinon null. */
+  delegation: ActingDelegation | null;
+  /** Délégations reçues et en vigueur : permettent de passer en mode adjoint. */
+  delegationsRecues: Delegation[];
+  switchDelegation: (id: string | null) => void;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -55,6 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<MeResponse['profile']>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [delegation, setDelegation] = useState<ActingDelegation | null>(null);
+  const [delegationsRecues, setDelegationsRecues] = useState<Delegation[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +127,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!active) return;
           setError(null);
           setProfile(me.profile);
+          setDelegation(me.delegation || null);
+          setDelegationsRecues(me.delegationsRecues || []);
           setClaims({
             role: me.role,
             departement: me.departement,
@@ -128,6 +139,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
         .catch(async (err) => {
           if (!active) return;
+          // Délégation révoquée ou expirée : on revient au mode personnel.
+          if (err instanceof ApiError && err.status === 403 && getActingDelegationId()) {
+            setActingDelegationId(null);
+            window.location.reload();
+            return;
+          }
           setProfile(null);
           const message = err instanceof Error ? err.message : 'Erreur de connexion.';
           if (err instanceof ApiError && err.status === 401) {
@@ -177,7 +194,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     setError(null);
+    setActingDelegationId(null);
     await supabase.auth.signOut();
+  }, []);
+
+  const switchDelegation = useCallback((id: string | null) => {
+    setActingDelegationId(id);
+    // Recharge pour que chaque écran reparte avec les bons droits et les bonnes données.
+    window.location.assign('/');
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -188,10 +212,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: claims?.role || null,
       loading,
       error,
+      delegation,
+      delegationsRecues,
+      switchDelegation,
       signIn,
       signOut,
     }),
-    [user, claims, profile, loading, error, signIn, signOut],
+    [user, claims, profile, loading, error, delegation, delegationsRecues, switchDelegation, signIn, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

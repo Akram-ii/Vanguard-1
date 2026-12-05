@@ -23,17 +23,29 @@ export async function writeAudit(params: {
     // Audit must never block the main action.
   }
 
-  await supabase.from('audit_logs').insert({
+  const row = {
     acteur_id: actor.uid,
     acteur_nom: nom,
     action,
     entite,
     entite_id: entiteId,
     metadata,
+    delegation_id: actor.delegation?.id || null,
+    pour_compte_de_id: actor.delegation?.delegantId || null,
+    pour_compte_de_nom: actor.delegation?.delegantNom || null,
     departement: actor.departement || null,
     faculte: actor.faculte || null,
     created_at: new Date().toISOString(),
-  });
+  };
+  const { error } = await supabase.from('audit_logs').insert(row);
+  if (error && actor.delegation && /pour_compte_de|delegation_id/.test(error.message)) {
+    // Migration 0020 non appliquée : on garde la trace dans les métadonnées.
+    const { delegation_id: _d, pour_compte_de_id: _i, pour_compte_de_nom: nomDelegant, ...rest } = row;
+    await supabase.from('audit_logs').insert({
+      ...rest,
+      metadata: { ...metadata, pourCompteDe: nomDelegant, delegationId: actor.delegation.id },
+    });
+  }
 }
 
 export function mapAuditRow(row: Record<string, unknown>): AuditLog {
@@ -49,12 +61,15 @@ export function mapAuditRow(row: Record<string, unknown>): AuditLog {
         ? (row.metadata as Record<string, unknown>)
         : {},
     createdAt: String(row.created_at),
+    delegationId: row.delegation_id ? String(row.delegation_id) : null,
+    pourCompteDeId: row.pour_compte_de_id ? String(row.pour_compte_de_id) : null,
+    pourCompteDeNom: row.pour_compte_de_nom ? String(row.pour_compte_de_nom) : null,
   };
 }
 
 export async function listAuditLogs(
   actor: AuthUser,
-  options: { entite?: string; entiteId?: string; limit?: number } = {},
+  options: { entite?: string; entiteId?: string; limit?: number; delegationOnly?: boolean } = {},
 ): Promise<AuditLog[]> {
   if (!['N1', 'N2', 'N3'].includes(actor.role)) {
     throw new HttpError(403, 'Journal d’audit réservé aux responsables.');
@@ -75,6 +90,7 @@ export async function listAuditLogs(
   }
   if (options.entite) query = query.eq('entite', options.entite);
   if (options.entiteId) query = query.eq('entite_id', options.entiteId);
+  if (options.delegationOnly) query = query.not('delegation_id', 'is', null);
 
   const { data, error } = await query;
   if (error) throw new HttpError(500, error.message);

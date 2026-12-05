@@ -73,6 +73,16 @@ import { buildAttendanceSheet, importAttendanceSheet } from '../services/attenda
 import { getRoomOccupancy, getStatsOverview, getTeacherLoads } from '../services/stats.js';
 import { deletePushSubscription, getPushPublicKey, savePushSubscription, sendPushToUser } from '../services/push.js';
 
+import {
+  createDelegation,
+  listDelegationCandidates,
+  listDepartmentDelegations,
+  revokeDelegation,
+  SCOPE_LABELS,
+} from '../services/delegations.js';
+import { writeAudit } from '../services/audit.js';
+import { DELEGATION_SCOPES } from '../../shared/types.js';
+
 const router = Router();
 const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const DEFAULT_SEMESTER = '2026-S1';
@@ -553,6 +563,66 @@ router.post(
       type: 'systeme',
     });
     res.json({ ok: true });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Délégation du chef de département à son adjoint chargé de la pédagogie
+// ---------------------------------------------------------------------------
+
+const delegationSchema = z.object({
+  delegataireId: z.string().min(1),
+  perimetres: z.array(z.enum(DELEGATION_SCOPES as [string, ...string[]])).min(1),
+  dateDebut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateFin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  motif: z.string().max(300).nullable().optional(),
+});
+
+router.get(
+  '/delegations',
+  asyncHandler(async (req, res) => {
+    const actor = actorOf(req);
+    const [delegations, candidats] = await Promise.all([listDepartmentDelegations(actor), listDelegationCandidates(actor)]);
+    res.json({ delegations, candidats, perimetres: SCOPE_LABELS });
+  }),
+);
+
+router.post(
+  '/delegations',
+  asyncHandler(async (req, res) => {
+    const actor = actorOf(req);
+    const input = parse(delegationSchema, req.body);
+    const delegation = await createDelegation(actor, input as Parameters<typeof createDelegation>[1]);
+    await writeAudit({
+      actor,
+      action: 'delegation.create',
+      entite: 'delegation',
+      entiteId: delegation.id,
+      metadata: {
+        adjoint: delegation.delegataireNom,
+        perimetres: delegation.perimetres.map((p) => SCOPE_LABELS[p]),
+        du: delegation.dateDebut,
+        au: delegation.dateFin || 'sans limite',
+        motif: delegation.motif || undefined,
+      },
+    });
+    res.status(201).json(delegation);
+  }),
+);
+
+router.post(
+  '/delegations/:id/revoke',
+  asyncHandler(async (req, res) => {
+    const actor = actorOf(req);
+    const delegation = await revokeDelegation(actor, String(req.params.id));
+    await writeAudit({
+      actor,
+      action: 'delegation.revoke',
+      entite: 'delegation',
+      entiteId: delegation.id,
+      metadata: { adjoint: delegation.delegataireNom },
+    });
+    res.json(delegation);
   }),
 );
 

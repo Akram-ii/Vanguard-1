@@ -1,11 +1,15 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { AuthClaims, Role } from '../shared/types.js';
+import type { ActingDelegation, AuthClaims, Role } from '../shared/types.js';
 import { supabase } from './supabase.js';
+import { DELEGATION_HEADER, resolveActingDelegation, scopeOfRequest, SCOPE_LABELS } from './services/delegations.js';
+import { HttpError } from './utils.js';
 
 export interface AuthUser extends AuthClaims {
   uid: string;
   email?: string;
   nom?: string;
+  /** Présent quand l'utilisateur agit comme adjoint du chef de département (droits délégués). */
+  delegation?: ActingDelegation;
 }
 
 declare global {
@@ -86,6 +90,36 @@ export async function requireAuth(
       groupeIds: Array.isArray(claims.groupeIds) ? claims.groupeIds : undefined,
       moduleIds: Array.isArray(claims.moduleIds) ? claims.moduleIds : undefined,
     };
+
+    // Mode « adjoint » : droits du chef de département délégant, limités aux périmètres délégués.
+    const delegationId = String(req.headers[DELEGATION_HEADER] || '').trim();
+    if (delegationId) {
+      try {
+        const acting = await resolveActingDelegation(req.user, delegationId);
+        if (acting) {
+          const scope = scopeOfRequest(req.method, req.path);
+          if (scope === null) {
+            res.status(403).json({
+              error: 'Action impossible en mode adjoint : elle ne fait pas partie des droits délégables. Repassez en mode personnel.',
+            });
+            return;
+          }
+          if (scope !== 'read' && scope !== 'personal' && !acting.delegation.perimetres.includes(scope)) {
+            res.status(403).json({
+              error: `Périmètre non délégué : « ${SCOPE_LABELS[scope]} ». Demandez au chef de département de l’ajouter à votre délégation.`,
+            });
+            return;
+          }
+          req.user = acting.user;
+        }
+      } catch (err) {
+        if (err instanceof HttpError) {
+          res.status(err.status).json({ error: err.message, code: 'delegation_invalide' });
+          return;
+        }
+        throw err;
+      }
+    }
     next();
   } catch {
     res.status(401).json({ error: 'Session invalide ou expirée.' });

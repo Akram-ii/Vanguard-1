@@ -6,6 +6,11 @@ import { useI18n } from '../i18n';
 const KEY_LABELS: Record<string, string> = {
   motif: 'Motif',
   avis: 'Avis',
+  adjoint: 'Adjoint',
+  perimetres: 'Droits délégués',
+  du: 'Du',
+  au: 'Au',
+  pourCompteDe: 'Pour le compte de',
   moduleId: 'Module',
   moduleIntitule: 'Module',
   etudiantId: 'Étudiant',
@@ -81,7 +86,13 @@ const VALUE_LABELS: Record<string, string> = {
 };
 
 /** « SEANCE_DEPLACEE » → « Séance déplacée » (repli lisible pour les codes d'action). */
+const ACTION_LABELS: Record<string, string> = {
+  'delegation.create': 'Délégation accordée',
+  'delegation.revoke': 'Délégation révoquée',
+};
+
 export function auditActionLabel(code: string): string {
+  if (ACTION_LABELS[code]) return ACTION_LABELS[code];
   const text = code.toLowerCase().replace(/_/g, ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -52,6 +52,7 @@ import {
   submitJustification,
 } from '../services/attendance.js';
 import { listAuditLogs } from '../services/audit.js';
+import { listReceivedDelegations } from '../services/delegations.js';
 import {
   decideExclusion,
   listExclusions,
@@ -221,6 +222,8 @@ router.get(
       groupeIds: user.groupeIds || [],
       moduleIds: user.moduleIds || [],
       profile: data ? mapUserProfile(data) : null,
+      delegation: user.delegation || null,
+      delegationsRecues: await listReceivedDelegations(user.uid),
     });
   }),
 );
@@ -781,6 +784,7 @@ router.get(
       entite: req.query.entite ? String(req.query.entite) : undefined,
       entiteId: req.query.entiteId ? String(req.query.entiteId) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,
+      delegationOnly: req.query.delegation === '1',
     });
     res.json(logs);
   }),

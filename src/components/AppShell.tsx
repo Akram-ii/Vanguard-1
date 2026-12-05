@@ -34,6 +34,8 @@ import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import InsightsIcon from '@mui/icons-material/Insights';
 import WorkHistoryIcon from '@mui/icons-material/WorkHistory';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import SupervisorAccountIcon from '@mui/icons-material/SupervisorAccount';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Paper from '@mui/material/Paper';
@@ -41,7 +43,7 @@ import ListSubheader from '@mui/material/ListSubheader';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
-import type { Role } from '../../shared/types';
+import { DELEGATION_SCOPE_LABELS, type Role } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n, type Lang } from '../i18n';
 import { brand, fonts } from '../theme';
@@ -54,7 +56,7 @@ const DRAWER_COLLAPSED_WIDTH = 80;
 const APPBAR_HEIGHT = 64;
 
 export function AppShell() {
-  const { profile, claims, role, signOut } = useAuth();
+  const { profile, claims, role, signOut, delegation, delegationsRecues, switchDelegation } = useAuth();
   const { lang, setLang, t, tr } = useI18n();
   const theme = useTheme();
   const isRtl = lang === 'ar';
@@ -87,9 +89,12 @@ export function AppShell() {
     { to: '/voeux', label: tr('Vœux & affectation'), short: tr('Vœux'), icon: <AssignmentIndIcon />, roles: ['A2', 'N1', 'N2', 'N3'], group: 'gestion' },
     { to: '/editions', label: tr('Éditions'), short: tr('Éditions'), icon: <PictureAsPdfIcon />, roles: ALL, group: 'gestion' },
     { to: '/parametres', label: tr('Paramètres'), short: tr('Réglages'), icon: <TuneIcon />, roles: MANAGERS, group: 'gestion' },
+    { to: '/delegations', label: tr('Délégations'), short: tr('Délégations'), icon: <SupervisorAccountIcon />, roles: ['N1'], group: 'gestion' },
     { to: '/audit', label: t.audit, short: tr('Journal'), icon: <SecurityIcon />, roles: MANAGERS, group: 'gestion' },
   ];
-  const nav = navAll.filter((item) => role && item.roles.includes(role));
+  // Un adjoint ne gère pas les délégations (pas de sous-délégation).
+  const nav = navAll.filter((item) => role && item.roles.includes(role) && !(delegation && item.to === '/delegations'));
+  const roleLabel = delegation ? tr('Adjoint pédagogique') : role ? t.roles[role] : '';
   const GROUP_LABELS: Record<NavGroup, string> = {
     pilotage: tr('Pilotage'),
     planning: tr('Planning'),
@@ -117,7 +122,7 @@ export function AppShell() {
     .toUpperCase();
   const accountLabel = [
     displayName,
-    role ? t.roles[role] : '',
+    roleLabel,
     claims?.departement || '',
   ]
     .filter(Boolean)
@@ -268,7 +273,7 @@ export function AppShell() {
                 sx={{ color: alpha('#fff', 0.55), display: 'block', lineHeight: 1.3 }}
                 noWrap
               >
-                {role ? t.roles[role] : ''}
+                {roleLabel}
                 {claims?.departement ? ` · ${claims.departement}` : ''}
               </Typography>
             </Box>
@@ -358,6 +363,19 @@ export function AppShell() {
             <ToggleButton value="en">EN</ToggleButton>
             <ToggleButton value="ar">AR</ToggleButton>
           </ToggleButtonGroup>
+          {!delegation && delegationsRecues.length > 0 && (
+            <Tooltip title={`${tr('Agir pour le compte de')} ${delegationsRecues[0].delegantNom}`}>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<SupervisorAccountIcon />}
+                onClick={() => switchDelegation(delegationsRecues[0].id)}
+                sx={{ display: { xs: 'none', md: 'inline-flex' }, whiteSpace: 'nowrap' }}
+              >
+                {tr('Mode adjoint')}
+              </Button>
+            </Tooltip>
+          )}
           <NotificationBell />
           <IconButton
             onClick={(event) => setUserMenu(event.currentTarget)}
@@ -381,11 +399,36 @@ export function AppShell() {
               <Box>
                 <Typography fontWeight={700}>{displayName}</Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {role ? t.roles[role] : ''}
+                  {roleLabel}
                 </Typography>
               </Box>
             </MenuItem>
             <Divider />
+            {delegation && (
+              <MenuItem
+                onClick={() => {
+                  setUserMenu(null);
+                  switchDelegation(null);
+                }}
+              >
+                <SwapHorizIcon fontSize="small" sx={{ mr: 1 }} />
+                {tr('Revenir à mon compte enseignant')}
+              </MenuItem>
+            )}
+            {!delegation &&
+              delegationsRecues.map((d) => (
+                <MenuItem
+                  key={d.id}
+                  onClick={() => {
+                    setUserMenu(null);
+                    switchDelegation(d.id);
+                  }}
+                >
+                  <SupervisorAccountIcon fontSize="small" sx={{ mr: 1 }} />
+                  {tr('Agir en tant qu’adjoint')} · {d.departement}
+                </MenuItem>
+              ))}
+            {(delegation || delegationsRecues.length > 0) && <Divider />}
             <MenuItem disableRipple sx={{ display: { xs: 'flex', sm: 'none' }, gap: 1 }}>
               {(['fr', 'en', 'ar'] as Lang[]).map((code) => (
                 <Button key={code} size="small" variant={lang === code ? 'contained' : 'outlined'} onClick={() => setLang(code)} sx={{ minWidth: 48 }}>
@@ -470,6 +513,37 @@ export function AppShell() {
         }}
       >
         <Box sx={{ maxWidth: 1560, mx: 'auto', width: '100%' }}>
+          {delegation && (
+            <Paper
+              variant="outlined"
+              className="no-print"
+              role="status"
+              sx={{
+                mb: 2.5,
+                p: { xs: 1.5, sm: 2 },
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 1.5,
+                borderColor: brand.azure,
+                backgroundColor: brand.azureSoft,
+              }}
+            >
+              <SupervisorAccountIcon sx={{ color: brand.azure }} />
+              <Box sx={{ flex: 1, minWidth: 220 }}>
+                <Typography fontWeight={700}>
+                  {tr('Mode adjoint')} · {tr('vous agissez pour le compte de')} {delegation.delegantNom}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {tr('Droits délégués')} : {delegation.perimetres.map((p) => tr(DELEGATION_SCOPE_LABELS[p])).join(' · ')}.{' '}
+                  {tr('Chaque action est enregistrée à votre nom dans le journal.')}
+                </Typography>
+              </Box>
+              <Button variant="outlined" startIcon={<SwapHorizIcon />} onClick={() => switchDelegation(null)}>
+                {tr('Revenir à mon compte')}
+              </Button>
+            </Paper>
+          )}
           <Outlet />
         </Box>
       </Box>
