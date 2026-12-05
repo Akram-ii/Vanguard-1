@@ -28,6 +28,8 @@ export interface FilePreviewProps {
   height?: number | string;
   /** Appelé une fois le fichier chargé (pour mettre à jour un compteur ou les récents). */
   onLoaded?: () => void;
+  /** Appelé après un téléchargement réussi depuis l'aperçu. */
+  onDownloaded?: () => void;
 }
 
 /**
@@ -35,7 +37,7 @@ export interface FilePreviewProps {
  * Le fichier est récupéré avec l'authentification de l'application puis affiché via une URL blob:
  * révoquée à la fermeture. Les autres formats (DOC, PPT…) proposent le téléchargement.
  */
-export function FilePreview({ path, filename, mimeType, height = 520, onLoaded }: FilePreviewProps) {
+export function FilePreview({ path, filename, mimeType, height = 520, onLoaded, onDownloaded }: FilePreviewProps) {
   const { tr } = useI18n();
   const kind = previewKind(filename, mimeType);
   const [state, setState] = useState<PreviewState>({ status: 'loading' });
@@ -97,11 +99,13 @@ export function FilePreview({ path, filename, mimeType, height = 520, onLoaded }
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
+      onDownloaded?.();
       return;
     }
     setDownloading(true);
     try {
       await downloadWithAuth(path, filename);
+      onDownloaded?.();
     } catch (err) {
       setDownloadError(err instanceof Error ? err.message : tr('Téléchargement impossible.'));
     } finally {
