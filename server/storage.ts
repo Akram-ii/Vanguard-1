@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js';
 import { HttpError } from './utils.js';
+import { JUSTIFICATION_MAX_BYTES, JUSTIFICATION_MIME_TYPES } from '../shared/justification.js';
 import {
   JUSTIFICATIONS_BUCKET,
   RESOURCES_BUCKET,
@@ -17,7 +18,7 @@ export const SIGNED_URL_TTL_SECONDS = Number(
 );
 
 const RESOURCES_MAX_SIZE = 25 * 1024 * 1024;
-const JUSTIFICATIONS_MAX_SIZE = 10 * 1024 * 1024;
+const JUSTIFICATIONS_MAX_SIZE = JUSTIFICATION_MAX_BYTES;
 
 const RESOURCES_MIME_TYPES = [
   'application/pdf',
@@ -29,7 +30,7 @@ const RESOURCES_MIME_TYPES = [
   'text/plain',
 ];
 
-const JUSTIFICATIONS_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+const JUSTIFICATIONS_MIME_TYPES = JUSTIFICATION_MIME_TYPES;
 
 async function ensureBucket(
   name: string,

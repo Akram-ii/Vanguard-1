@@ -733,7 +733,7 @@ export const openapi = {
                 type: 'object',
                 required: ['fichier'],
                 properties: {
-                  fichier: { type: 'string', format: 'binary', description: 'PDF, JPG ou PNG — 10 Mo max.' },
+                  fichier: { type: 'string', format: 'binary', description: 'PDF, JPG ou PNG — 2 Mo max. (les images sont compressées par le client)' },
                 },
               },
             },

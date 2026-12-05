@@ -14,7 +14,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts tests/scheduling.test.ts tests/attendanceSheet.test.ts tests/thresholds.test.ts tests/lmdRules.test.ts tests/delegations.test.ts tests/today.test.ts tests/localStore.test.ts tests/copilot.test.ts tests/notificationText.test.ts"
+    "test": "tsx --test tests/utils.test.ts tests/rbac.test.ts tests/qrToken.test.ts tests/storagePaths.test.ts tests/network.test.ts tests/timetable.test.ts tests/scheduling.test.ts tests/attendanceSheet.test.ts tests/thresholds.test.ts tests/lmdRules.test.ts tests/delegations.test.ts tests/today.test.ts tests/localStore.test.ts tests/copilot.test.ts tests/notificationText.test.ts tests/imageCompress.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

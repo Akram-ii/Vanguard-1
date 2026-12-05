@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AuthUser } from '../auth.js';
 import { requireAuth } from '../auth.js';
 import type { Group, Module, Room, UserProfile } from '../../shared/types.js';
+import { JUSTIFICATION_MAX_BYTES, JUSTIFICATION_MAX_LABEL, JUSTIFICATION_MIME_TYPES } from '../../shared/justification.js';
 import { asyncHandler, HttpError } from '../utils.js';
 import {
   JUSTIFICATIONS_BUCKET,
@@ -489,9 +490,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const file = req.file;
     if (!file) throw new HttpError(422, 'Fichier obligatoire.');
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
-    if (!allowed.includes(file.mimetype) || file.size > 10 * 1024 * 1024) {
-      throw new HttpError(422, 'Justificatif accepté : PDF, JPG ou PNG, 10 Mo maximum.');
+    if (!JUSTIFICATION_MIME_TYPES.includes(file.mimetype) || file.size > JUSTIFICATION_MAX_BYTES) {
+      throw new HttpError(422, `Justificatif accepté : PDF, JPG ou PNG, ${JUSTIFICATION_MAX_LABEL} maximum.`);
     }
     const ext = path.extname(file.originalname).toLowerCase() || '.bin';
     const objectPath = `justifications/${req.user!.uid}/${randomUUID()}${ext}`;

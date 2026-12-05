@@ -25,6 +25,8 @@ import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../co
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
 import { useI18n } from '../i18n';
+import { compressImage, formatBytes, isCompressibleImage } from '../utils/imageCompress';
+import { JUSTIFICATION_MAX_BYTES, JUSTIFICATION_MIME_TYPES } from '../../shared/justification';
 
 export function StudentAbsencesPage() {
   const { lang, tr } = useI18n();
@@ -35,6 +37,9 @@ export function StudentAbsencesPage() {
   const [selected, setSelected] = useState<StudentAbsenceView | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [fileNote, setFileNote] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
 
   const load = useCallback(async (silent = false) => {
@@ -60,6 +65,52 @@ export function StudentAbsencesPage() {
     },
   );
 
+  function resetFile() {
+    setFile(null);
+    setFileNote(null);
+    setFileError(null);
+  }
+
+  function closeDialog() {
+    setSelected(null);
+    resetFile();
+  }
+
+  async function chooseFile(picked: File | null) {
+    resetFile();
+    if (!picked) return;
+    if (!JUSTIFICATION_MIME_TYPES.includes(picked.type)) {
+      setFileError(tr('Format refusé : seuls les PDF, JPG et PNG sont acceptés.'));
+      return;
+    }
+    let candidate = picked;
+    if (isCompressibleImage(picked)) {
+      setPreparing(true);
+      try {
+        const result = await compressImage(picked);
+        candidate = result.file;
+        if (result.compressed) {
+          setFileNote(
+            `${tr('Image compressée')} : ${formatBytes(result.originalSize, lang)} → ${formatBytes(candidate.size, lang)}`,
+          );
+        }
+      } finally {
+        setPreparing(false);
+      }
+    }
+    if (candidate.size > JUSTIFICATION_MAX_BYTES) {
+      setFileError(
+        `${tr('Fichier trop volumineux')} (${formatBytes(candidate.size, lang)}). ${tr(
+          picked.type === 'application/pdf'
+            ? 'Le PDF doit faire 2 Mo au maximum : réduisez-le ou déposez une photo du document.'
+            : 'Même compressée, l’image dépasse 2 Mo : recadrez-la et réessayez.',
+        )}`,
+      );
+      return;
+    }
+    setFile(candidate);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!selected || !file) return;
@@ -72,8 +123,7 @@ export function StudentAbsencesPage() {
         method: 'POST',
         body: form,
       });
-      setSelected(null);
-      setFile(null);
+      closeDialog();
       setSnackbar({ message: tr('Justificatif déposé. Le chef de département doit le valider.'), severity: 'success' });
       await load();
     } catch (err) {
@@ -285,7 +335,7 @@ export function StudentAbsencesPage() {
                       startIcon={<UploadFileIcon />}
                       onClick={() => {
                         setSelected(absence);
-                        setFile(null);
+                        resetFile();
                       }}
                     >
                       {tr('Déposer un justificatif')}
@@ -336,7 +386,7 @@ export function StudentAbsencesPage() {
         {tr('Le justificatif est stocké dans un bucket Supabase Storage privé, jamais dans un dossier public. Il est téléchargeable uniquement par vous, l’enseignant, le chef de département, le doyen ou le rectorat selon leur périmètre.')}
       </Alert>
 
-      <Dialog open={Boolean(selected)} onClose={() => setSelected(null)} fullWidth maxWidth="sm">
+      <Dialog open={Boolean(selected)} onClose={() => !submitting && closeDialog()} fullWidth maxWidth="sm">
         <DialogTitle>{tr('Déposer un justificatif')}</DialogTitle>
         <DialogContent>
           <Stack component="form" spacing={2} onSubmit={submit} sx={{ mt: 1 }}>
@@ -345,24 +395,46 @@ export function StudentAbsencesPage() {
                 {selected.session.moduleIntitule} · {formatLongDate(selected.session.jour, locale)}
               </Alert>
             )}
-            <Button variant="outlined" component="label" startIcon={<UploadFileIcon />}>
-              {file ? file.name : tr('Choisir un PDF, JPG ou PNG (10 Mo max.)')}
+            <Button
+              variant="outlined"
+              component="label"
+              startIcon={preparing ? <CircularProgress size={16} /> : <UploadFileIcon />}
+              disabled={preparing || submitting}
+            >
+              {preparing
+                ? tr('Compression de l’image…')
+                : file
+                  ? `${file.name} · ${formatBytes(file.size, lang)}`
+                  : tr('Choisir un PDF, JPG ou PNG (2 Mo max.)')}
               <input
                 hidden
                 type="file"
                 accept="application/pdf,image/jpeg,image/png"
-                onChange={(event) => setFile(event.target.files?.[0] || null)}
+                onChange={(event) => {
+                  const picked = event.target.files?.[0] || null;
+                  event.target.value = '';
+                  void chooseFile(picked);
+                }}
               />
             </Button>
+            {fileNote && (
+              <Typography variant="caption" color="text.secondary" aria-live="polite">
+                {fileNote}
+              </Typography>
+            )}
+            {fileError && <Alert severity="warning">{fileError}</Alert>}
+            <Typography variant="caption" color="text.secondary">
+              {tr('Les photos sont compressées automatiquement avant l’envoi.')}
+            </Typography>
             <Typography variant="caption" color="text.secondary">
               {tr('Aucun nom n’est saisi : l’identité est celle du compte Supabase connecté.')}
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
             <DialogActions sx={{ px: 0 }}>
-              <Button onClick={() => setSelected(null)} disabled={submitting}>
+              <Button onClick={closeDialog} disabled={submitting}>
                 {tr('Annuler')}
               </Button>
-              <Button type="submit" variant="contained" disabled={!file || submitting}>
+              <Button type="submit" variant="contained" disabled={!file || submitting || preparing}>
                 {submitting ? tr('Dépôt…') : tr('Déposer')}
               </Button>
             </DialogActions>

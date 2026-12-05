@@ -359,6 +359,15 @@ export const EXTRA_COPY_3: Record<'en' | 'ar', Record<string, string>> = {
     "Vous recevrez les alertes de R2 Pédagogie.": "You will receive R2 Pédagogie alerts.",
     "EMD annulé": "Exam cancelled",
     "Planning des EMD publié": "Exam schedule published",
+    // Justificatif : compression
+    "Choisir un PDF, JPG ou PNG (2 Mo max.)": "Choose a PDF, JPG or PNG (max. 2 MB)",
+    "Compression de l’image…": "Compressing image…",
+    "Image compressée": "Image compressed",
+    "Fichier trop volumineux": "File too large",
+    "Format refusé : seuls les PDF, JPG et PNG sont acceptés.": "Format rejected: only PDF, JPG and PNG files are accepted.",
+    "Le PDF doit faire 2 Mo au maximum : réduisez-le ou déposez une photo du document.": "The PDF must be 2 MB at most: shrink it or upload a photo of the document.",
+    "Même compressée, l’image dépasse 2 Mo : recadrez-la et réessayez.": "Even compressed, the image is over 2 MB: crop it and try again.",
+    "Les photos sont compressées automatiquement avant l’envoi.": "Photos are compressed automatically before upload.",
   },
   ar: {
     'Vous n’êtes pas autorisé à consulter ce fichier.': 'غير مسموح لك بالاطلاع على هذا الملف.',
@@ -716,5 +725,14 @@ export const EXTRA_COPY_3: Record<'en' | 'ar', Record<string, string>> = {
     "Vous recevrez les alertes de R2 Pédagogie.": "ستتلقى تنبيهات R2 البيداغوجيا.",
     "EMD annulé": "تم إلغاء الامتحان",
     "Planning des EMD publié": "تم نشر رزنامة الامتحانات",
+    // Justificatif : compression
+    "Choisir un PDF, JPG ou PNG (2 Mo max.)": "اختر ملف PDF أو JPG أو PNG (2 ميغابايت كحد أقصى)",
+    "Compression de l’image…": "جارٍ ضغط الصورة…",
+    "Image compressée": "تم ضغط الصورة",
+    "Fichier trop volumineux": "الملف كبير جدًا",
+    "Format refusé : seuls les PDF, JPG et PNG sont acceptés.": "صيغة مرفوضة: تُقبل ملفات PDF وJPG وPNG فقط.",
+    "Le PDF doit faire 2 Mo au maximum : réduisez-le ou déposez une photo du document.": "يجب ألا يتجاوز ملف PDF ‏2 ميغابايت: قلّص حجمه أو أرسل صورة للوثيقة.",
+    "Même compressée, l’image dépasse 2 Mo : recadrez-la et réessayez.": "حتى بعد الضغط، تتجاوز الصورة 2 ميغابايت: اقتصّها وحاول مجددًا.",
+    "Les photos sont compressées automatiquement avant l’envoi.": "تُضغط الصور تلقائيًا قبل الإرسال.",
   },
 };
