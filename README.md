@@ -50,7 +50,7 @@ npm run seed:reset   # Réinitialise les données de démo Supabase
 npm run seed:check   # Construit le jeu de données et vérifie l’absence de conflits, sans rien écrire
 npm run storage:migrate # Envoie les anciens fichiers de server/uploads vers Supabase Storage
 npm run typecheck    # Vérification TypeScript
-npm test             # Tests de fumée (conflits, RBAC, jetons QR, chemins Storage)
+npm test             # Tests (conflits, RBAC, jetons QR, chemins Storage, cockpit Aujourd’hui, favoris/récents, copilote)
 npm run build        # Build Vite dans dist/
 npm run start        # Serveur de production Express + dist/
 ```
@@ -109,7 +109,16 @@ régularisation, déclaration à venir), 3 campagnes de vœux (ouverte, à moiti
 - **Étudiants endettés** (`/dettes`) : inscription N1, choix d’un groupe compatible par l’étudiant, séances ajoutées à son EDT et à la liste d’appel, conflit « endetté » dans la détection E-03 (RG-21).
 - **Vœux & affectation** (`/voeux`) : campagne de département, relance, clôture, proposition automatique à partir des vœux, vacataires, heures complémentaires, validation (V-01 → V-06).
 - **Éditions** (`/editions`) : PDF D-01 (EDT groupe), D-02 (EDT enseignant), D-03 (occupation des salles), D-04 (planning EMD + convocations), D-05 (état des charges).
-- **Indicateurs** N1 / N2 / N3 sur le tableau de bord.
+- **Indicateurs** N1 / N2 / N3 dans la section repliable « Pilotage » de la page Aujourd’hui.
+
+### Expérience utilisateur (Aujourd’hui, ressources, revue, copilote)
+- **Aujourd’hui** (`/`) : cockpit selon le rôle. Salutation et contexte, carte « Maintenant / Prochaine séance » avec compte à rebours (rafraîchi toutes les 30 s, jamais une séance annulée ou brouillon) et une action principale (A2 : faire l’appel ; A1 : scanner le QR / voir les ressources ; autres : voir l’EDT). Boîte « À traiter » (4 cartes max, GET existants en `Promise.allSettled`, dégradation silencieuse), « Radar » (A1 : modules en préavis/alerte et absences restantes avant l’alerte ; A2 : séances à clôturer ; N1/N2 : étudiants au-delà du seuil), prochaines séances, puis « Pilotage » repliable (N1/N2/N3, `IndicatorsPanel`).
+- **Mon profil académique** (`/profil-academique`, menu du compte) : CV académique et mémoires (A2), publications ORCID (A1, A2, N1–N3) — déplacés hors du tableau de bord.
+- **Liens profonds** : `/justificatifs?tab=0|1|2|3`, `/justificatifs?review=1` (ouvre la revue rapide), `/emploi-du-temps#rattrapages`.
+- **Ressources** (`/ressources`) : aperçu intégré (PDF, images, MP4, texte) via une URL `blob:` locale obtenue avec l’authentification de l’application (`fetchBlobUrl`, jamais d’URL publique du stockage) ; DOC/PPT : « Aperçu non disponible » + téléchargement. Favoris et récents par utilisateur (`localStorage`, `vanguard:favorites:<uid>` / `vanguard:recents:<uid>`), recherche titre/auteur, filtres par type, favoris, récents, tri (plus récent, plus téléchargé, A-Z), zone de glisser-déposer (plusieurs fichiers déposés l’un après l’autre dans la fenêtre de métadonnées existante), statistiques du module repliées, arborescence collante sur grand écran. *L’aperçu passe par `/resources/:id/download` : il incrémente le compteur de téléchargements comme un téléchargement.*
+- **Revue rapide des justificatifs** (`/justificatifs`, bouton « Revue rapide (N) ») : aperçu du document à gauche, contexte et décision à droite (onglets sur mobile), motifs types, raccourcis ←/→, A, R, Entrée (ignorés dans les champs), progression et annonce `aria-live`. N2/N3 : lecture seule (le serveur réserve le fichier au N1 du département et à l’étudiant).
+- **Copilote pédagogique** (bouton « Copilote » de la barre supérieure) : questions en français ou en anglais analysées localement (`src/utils/copilot.ts`, aucune IA externe, aucune dépendance), réponses structurées avec liens de navigation, suggestions par rôle. **Lecture seule** : uniquement des GET existants via `apiFetch`, mis en cache 60 s ; une demande de modification renvoie vers la page concernée.
+- `npx tsx scripts/i18n-missing.ts <fichiers>` liste les textes `tr()` sans traduction EN/AR (les nouvelles traductions sont dans `src/i18nHub.ts`).
 
 ### Transversal
 - **Journal d’audit horodaté** (`GET /api/audit-logs`, vue `/audit` pour N1/N2/N3).
