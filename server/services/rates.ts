@@ -21,6 +21,7 @@ import {
 } from '../supabase.js';
 import { canManageDepartment } from '../rbac.js';
 import { HttpError, sessionEnd } from '../utils.js';
+import { countModuleAbsences, moduleGroups } from '../rateCount.js';
 import { absenceLevel } from '../../shared/thresholds.js';
 import { writeAudit } from './audit.js';
 import { notifyN1Department, notifyUser } from './notifications.js';
@@ -35,26 +36,30 @@ async function getModuleOrNull(moduleId: string): Promise<Module | null> {
   return data ? mapModule(data) : null;
 }
 
-async function getGroupId(studentId: string, moduleId: string): Promise<string | null> {
-  const { data } = await supabase
-    .from('presences')
-    .select('groupe_id')
-    .eq('etudiant_id', studentId)
-    .eq('module_id', moduleId)
-    .limit(1)
-    .maybeSingle();
-  return data?.groupe_id ? String(data.groupe_id) : null;
-}
-
 export async function computeRateSummary(
   studentId: string,
   moduleId: string,
   groupId?: string,
+  fallbackGroupIds: string[] = [],
 ): Promise<RateSummary | null> {
   const module = await getModuleOrNull(moduleId);
   if (!module) return null;
-  const resolvedGroup = groupId || (await getGroupId(studentId, moduleId));
-  if (!resolvedGroup) {
+
+  const [{ data: presencesRows }, { data: justificationsRows }] = await Promise.all([
+    supabase
+      .from('presences')
+      .select('*')
+      .eq('etudiant_id', studentId)
+      .eq('module_id', moduleId),
+    supabase
+      .from('justificatifs')
+      .select('*')
+      .eq('etudiant_id', studentId)
+      .eq('module_id', moduleId),
+  ]);
+  const presences = (presencesRows || []).map(mapPresence);
+  const groups = moduleGroups(presences, groupId, fallbackGroupIds);
+  if (!groups.length) {
     return {
       moduleId,
       moduleIntitule: module.intitule,
@@ -71,57 +76,27 @@ export async function computeRateSummary(
     };
   }
 
-  const [{ data: sessionsRows }, { data: presencesRows }, { data: justificationsRows }] =
-    await Promise.all([
-      supabase
-        .from('seances')
-        .select('*')
-        .eq('module_id', moduleId)
-        .eq('groupe_id', resolvedGroup),
-      supabase
-        .from('presences')
-        .select('*')
-        .eq('etudiant_id', studentId)
-        .eq('module_id', moduleId),
-      supabase
-        .from('justificatifs')
-        .select('*')
-        .eq('etudiant_id', studentId)
-        .eq('module_id', moduleId),
-    ]);
+  const { data: sessionsRows } = await supabase
+    .from('seances')
+    .select('*')
+    .eq('module_id', moduleId)
+    .in('groupe_id', groups);
 
-  const now = new Date();
-  const held = new Set(
-    (sessionsRows || [])
-      .map(mapSession)
-      .filter(
-        (session) =>
-          session.groupeId === resolvedGroup &&
-          (session.statut === 'publiee' || session.statut === 'rattrapage') &&
-          // RG-11 : les absences en CM ne comptent que si le module le prévoit.
-          (session.type !== 'CM' || module.compterAbsencesCm) &&
-          (sessionEnd(session) <= now || Boolean(session.appelClosAt)),
-      )
-      .map((session) => session.id),
-  );
-
-  const acceptedByPresence = new Set(
+  const acceptedPresenceIds = new Set(
     (justificationsRows || [])
       .map(mapJustification)
       .filter((j) => j.statut === 'accepte')
       .map((j) => j.presenceId),
   );
 
-  let absences = 0;
-  let absencesJustifiees = 0;
-  for (const row of presencesRows || []) {
-    const presence = mapPresence(row);
-    if (!held.has(presence.seanceId) || presence.statut !== 'absent') continue;
-    absences += 1;
-    if (acceptedByPresence.has(presence.id)) absencesJustifiees += 1;
-  }
-
-  const seancesTenues = held.size;
+  const { seancesTenues, absences, absencesJustifiees } = countModuleAbsences({
+    sessions: (sessionsRows || []).map(mapSession),
+    presences,
+    acceptedPresenceIds,
+    module,
+    groups,
+    now: new Date(),
+  });
   const absencesInjustifiees = absences - absencesJustifiees;
   const taux = seancesTenues ? absences / seancesTenues : 0;
   const tauxInjustifie = seancesTenues ? absencesInjustifiees / seancesTenues : 0;
@@ -239,7 +214,7 @@ export async function getStudentAbsenceDashboard(
 ): Promise<AbsenceDashboard> {
   const summaries: RateSummary[] = [];
   for (const moduleId of moduleIds) {
-    const summary = await computeRateSummary(studentId, moduleId, groupIds[0]);
+    const summary = await computeRateSummary(studentId, moduleId, undefined, groupIds);
     if (summary) summaries.push(summary);
   }
 

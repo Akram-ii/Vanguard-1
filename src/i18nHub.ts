@@ -368,6 +368,9 @@ export const EXTRA_COPY_3: Record<'en' | 'ar', Record<string, string>> = {
     "Le PDF doit faire 2 Mo au maximum : réduisez-le ou déposez une photo du document.": "The PDF must be 2 MB at most: shrink it or upload a photo of the document.",
     "Même compressée, l’image dépasse 2 Mo : recadrez-la et réessayez.": "Even compressed, the image is over 2 MB: crop it and try again.",
     "Les photos sont compressées automatiquement avant l’envoi.": "Photos are compressed automatically before upload.",
+    // Ressources : favoris tous modules
+    "Aucun favori pour le moment. Utilisez l’étoile pour en ajouter.": "No favourites yet. Use the star to add some.",
+    "Aucune ressource consultée récemment.": "No recently viewed resources.",
   },
   ar: {
     'Vous n’êtes pas autorisé à consulter ce fichier.': 'غير مسموح لك بالاطلاع على هذا الملف.',
@@ -734,5 +737,8 @@ export const EXTRA_COPY_3: Record<'en' | 'ar', Record<string, string>> = {
     "Le PDF doit faire 2 Mo au maximum : réduisez-le ou déposez une photo du document.": "يجب ألا يتجاوز ملف PDF ‏2 ميغابايت: قلّص حجمه أو أرسل صورة للوثيقة.",
     "Même compressée, l’image dépasse 2 Mo : recadrez-la et réessayez.": "حتى بعد الضغط، تتجاوز الصورة 2 ميغابايت: اقتصّها وحاول مجددًا.",
     "Les photos sont compressées automatiquement avant l’envoi.": "تُضغط الصور تلقائيًا قبل الإرسال.",
+    // Ressources : favoris tous modules
+    "Aucun favori pour le moment. Utilisez l’étoile pour en ajouter.": "لا توجد مفضلات حاليًا. استخدم النجمة لإضافة بعضها.",
+    "Aucune ressource consultée récemment.": "لا توجد موارد تمت مشاهدتها مؤخرًا.",
   },
 };

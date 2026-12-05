@@ -251,6 +251,7 @@ export function ResourcesPage() {
   useRealtimeTableSync(['ressources', 'ressource_versions', 'modules', 'groupes'], () => {
     void loadCatalog();
     void loadResources(true);
+    setCrossRefresh((n) => n + 1);
     if (detail?.resource.id) {
       apiFetch<{ resource: Resource; versions: ResourceVersion[] }>(`/resources/${detail.resource.id}`)
         .then(setDetail)
@@ -279,12 +280,53 @@ export function ResourcesPage() {
 
   const recentIds = useMemo(() => new Set(recents.map((r) => r.id)), [recents]);
   const favoriteIds = useMemo(() => new Set(favorites), [favorites]);
+
+  // Favoris et récents couvrent tous les modules : chaque ressource est relue via GET /resources/:id
+  // (le serveur vérifie les droits ; une ressource supprimée ou devenue inaccessible est ignorée).
+  const crossModule = onlyFavorites || onlyRecents;
+  const crossIds = useMemo(
+    () => (onlyFavorites ? favorites : onlyRecents ? recents.map((r) => r.id) : []),
+    [onlyFavorites, onlyRecents, favorites, recents],
+  );
+  const crossKey = crossIds.join('|');
+  const [crossResources, setCrossResources] = useState<Resource[] | null>(null);
+  const [crossLoading, setCrossLoading] = useState(false);
+  const [crossRefresh, setCrossRefresh] = useState(0);
+  useEffect(() => {
+    if (!crossModule) {
+      setCrossResources(null);
+      return;
+    }
+    let cancelled = false;
+    const ids = crossKey ? crossKey.split('|') : [];
+    setCrossLoading(true);
+    void Promise.allSettled(
+      ids.map((id) => apiFetch<{ resource: Resource }>(`/resources/${encodeURIComponent(id)}`)),
+    ).then((results) => {
+      if (cancelled) return;
+      setCrossResources(
+        results.flatMap((result) => (result.status === 'fulfilled' ? [result.value.resource] : [])),
+      );
+      setCrossLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [crossModule, crossKey, crossRefresh]);
+  const listSource = crossModule ? crossResources || [] : resources;
+  const moduleLabel = useCallback(
+    (id: string) => {
+      const mod = catalog?.modules.find((m) => m.id === id);
+      return mod ? `${mod.id} — ${mod.intitule}` : id;
+    },
+    [catalog?.modules],
+  );
   const filtersActive = Boolean(search.trim()) || typeFilter !== 'all' || onlyFavorites || onlyRecents || sort !== 'recent';
 
   const visible = useMemo(() => {
     const query = normalize(search.trim());
     const recentRank = new Map(recents.map((r, index) => [r.id, index]));
-    const list = resources.filter(
+    const list = listSource.filter(
       (r) =>
         (!query || normalize(`${r.intitule} ${r.auteurNom} ${r.fichierNom}`).includes(query)) &&
         (typeFilter === 'all' || r.type === typeFilter) &&
@@ -297,7 +339,7 @@ export function ResourcesPage() {
       if (sort === 'az') return a.intitule.localeCompare(b.intitule, locale);
       return new Date(b.date).getTime() - new Date(a.date).getTime();
     });
-  }, [resources, search, typeFilter, onlyFavorites, onlyRecents, sort, favoriteIds, recentIds, recents, locale]);
+  }, [listSource, search, typeFilter, onlyFavorites, onlyRecents, sort, favoriteIds, recentIds, recents, locale]);
 
   function resetFilters() {
     setSearch('');
@@ -783,13 +825,13 @@ export function ResourcesPage() {
           )}
 
           {/* Liste */}
-          {loading ? (
+          {loading || (crossModule && (crossLoading || crossResources === null)) ? (
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }} aria-busy="true">
               {[0, 1, 2, 3].map((i) => (
                 <Skeleton key={i} variant="rounded" height={190} />
               ))}
             </Box>
-          ) : resources.length === 0 ? (
+          ) : !crossModule && resources.length === 0 ? (
             <EmptyState
               icon={<FolderOffOutlinedIcon />}
               title={tr('Aucune ressource pour ce module')}
@@ -813,7 +855,9 @@ export function ResourcesPage() {
               title={tr('Aucun résultat')}
               description={
                 onlyFavorites
-                  ? tr('Aucun favori dans ce module. Utilisez l’étoile pour en ajouter.')
+                  ? tr('Aucun favori pour le moment. Utilisez l’étoile pour en ajouter.')
+                  : onlyRecents
+                  ? tr('Aucune ressource consultée récemment.')
                   : tr('Modifiez la recherche ou les filtres.')
               }
               action={<Button onClick={resetFilters}>{tr('Réinitialiser')}</Button>}
@@ -846,6 +890,11 @@ export function ResourcesPage() {
                           <Typography id={`res-${resource.id}`} variant="h3" sx={{ overflowWrap: 'anywhere' }}>
                             {resource.intitule}
                           </Typography>
+                          {crossModule && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600 }}>
+                              {moduleLabel(resource.moduleId)}
+                            </Typography>
+                          )}
                           <Typography variant="caption" color="text.secondary">
                             v{resource.currentVersion} · {formatSize(resource.taille)} · {new Date(resource.date).toLocaleDateString(locale)}
                           </Typography>
