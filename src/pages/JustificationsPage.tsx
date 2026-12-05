@@ -26,6 +26,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import DownloadIcon from '@mui/icons-material/Download';
 import GavelIcon from '@mui/icons-material/Gavel';
+import RateReviewIcon from '@mui/icons-material/RateReview';
 import PrintIcon from '@mui/icons-material/Print';
 import SendIcon from '@mui/icons-material/Send';
 import TuneIcon from '@mui/icons-material/Tune';
@@ -44,6 +45,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusChip } from '../components/StatusChip';
 import { WorkflowTimeline } from '../components/WorkflowTimeline';
+import { ReviewQueueDialog, type ReviewContext, type ReviewDecision } from '../components/ReviewQueueDialog';
 import { ChartHeader, DonutChart, HorizontalBarChart, chartPalette } from '../components/charts';
 import { brand } from '../theme';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
@@ -297,6 +299,7 @@ export function JustificationsPage() {
   const [motif, setMotif] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   // Thresholds (P-05)
   const [thresholds, setThresholds] = useState<Record<string, number>>({});
@@ -380,6 +383,53 @@ export function JustificationsPage() {
   const pending = items.filter((item) => item.statut === 'en_attente');
   const processed = items.filter((item) => item.statut !== 'en_attente');
   const canDecide = role === 'N1';
+  // File de revue : les plus anciens dépôts d'abord.
+  const reviewItems = [...pending].sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
+
+  // Lien profond /justificatifs?review=1 : ouvre la revue rapide une fois les données chargées.
+  const wantsReview = searchParams.get('review') === '1';
+  useEffect(() => {
+    if (wantsReview && !loading && pending.length > 0) setReviewOpen(true);
+  }, [wantsReview, loading, pending.length]);
+
+  function closeReview() {
+    setReviewOpen(false);
+    if (searchParams.has('review')) {
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          params.delete('review');
+          return params;
+        },
+        { replace: true },
+      );
+    }
+  }
+
+  async function decideFromQueue(item: Justification, statut: ReviewDecision, reviewMotif: string) {
+    // Pas de mise à jour optimiste : en cas d'erreur, le dossier reste affiché et la file n'avance pas.
+    await apiFetch(`/justifications/${item.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ statut, motif: reviewMotif }),
+    });
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.id === item.id ? { ...entry, statut, motif: reviewMotif, decidedAt: new Date().toISOString() } : entry,
+      ),
+    );
+    setSnackbar(tr(statut === 'accepte' ? 'Justificatif accepté et étudiant notifié.' : 'Justificatif refusé et étudiant notifié.'));
+    void loadAll(true);
+  }
+
+  function reviewContext(item: Justification): ReviewContext | null {
+    const module = catalog.modules.find((m) => m.id === item.moduleId);
+    const candidate = candidates.find((c) => c.etudiantId === item.etudiantId && c.moduleId === item.moduleId);
+    if (!module && !candidate) return null;
+    return {
+      seuil: candidate?.seuil ?? module?.seuilAbsences,
+      absencesInjustifiees: candidate?.absencesInjustifiees,
+    };
+  }
   const accepted = items.filter((item) => item.statut === 'accepte').length;
   const refused = items.filter((item) => item.statut === 'refuse').length;
   const moduleStats = Object.entries(
@@ -546,6 +596,13 @@ export function JustificationsPage() {
       <PageHeader
         title="Justificatifs & assiduité"
         subtitle="Validation W2, seuils (P-05), rapport de jury (P-06) et exclusions W3 (N1 → N2 → PROGRES)."
+        actions={
+          pending.length > 0 ? (
+            <Button variant="contained" startIcon={<RateReviewIcon />} onClick={() => setReviewOpen(true)}>
+              {tr('Revue rapide')} ({pending.length})
+            </Button>
+          ) : undefined
+        }
       />
       {!canDecide && (
         <Alert severity="info" sx={{ mb: 2 }} className="no-print">
@@ -1233,6 +1290,15 @@ export function JustificationsPage() {
           </Stack>
         </DialogContent>
       </Dialog>
+
+      <ReviewQueueDialog
+        open={reviewOpen}
+        items={reviewItems}
+        canDecide={canDecide}
+        onClose={closeReview}
+        onDecide={decideFromQueue}
+        getContext={reviewContext}
+      />
 
       <Snackbar
         open={Boolean(snackbar)}
