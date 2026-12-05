@@ -416,20 +416,8 @@ export async function publishEmds(semestre: string, actor: AuthUser): Promise<{ 
     .in('id', drafts.map((e) => e.id));
   if (updError) throw new HttpError(500, updError.message);
 
-  // Convocation par e-mail : une par surveillant, avec toutes ses surveillances (date, horaire, salle, épreuve).
-  const bySurveillant = new Map<string, Emd[]>();
-  for (const emd of drafts) for (const uid of emd.surveillants) bySurveillant.set(uid, [...(bySurveillant.get(uid) || []), emd]);
-  for (const [uid, list] of bySurveillant) {
-    list.sort((a, b) => (a.jour + a.creneau.debut).localeCompare(b.jour + b.creneau.debut));
-    emailUser(uid, {
-      subject: `Convocation : ${list.length} surveillance(s) d’EMD`,
-      heading: 'Vous êtes convoqué(e) pour surveiller des examens',
-      message: `Le planning des EMD du ${departement} est publié. Vous êtes désigné(e) comme surveillant(e) pour ${list.length} épreuve(s). Merci de vous présenter 15 minutes avant le début.`,
-      details: list.map((e) => `${longDate(e.jour)}, ${e.creneau.debut}–${e.creneau.fin} — ${e.moduleIntitule} (${e.sectionLabel}) — salle(s) ${e.salles.join(', ')} — ${e.effectif} étudiants`),
-      actionLabel: 'Voir le planning des EMD',
-      actionPath: '/emd',
-    });
-  }
+  // La convocation par e-mail des surveillants est proposée juste après la publication
+  // (fenêtre « Envoyer un e-mail aux enseignants ? », POST /relances/emd).
 
   let notified = 0;
   for (const emd of drafts) {

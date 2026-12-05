@@ -25,6 +25,8 @@ import { LiveBadge } from '../components/LiveBadge';
 import { ResponsiveList } from '../components/ResponsiveList';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
+import { TeacherRemindersDialog } from '../components/TeacherRemindersDialog';
+import SendIcon from '@mui/icons-material/Send';
 
 interface Catalog {
   modules: Module[];
@@ -47,7 +49,7 @@ const CONFLICT_LABELS: Record<EmdConflict['type'], string> = {
 };
 
 export function EmdPage() {
-  const { role } = useAuth();
+  const { role, delegation } = useAuth();
   const { tr, lang } = useI18n();
   const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const [emds, setEmds] = useState<Emd[]>([]);
@@ -60,6 +62,9 @@ export function EmdPage() {
   const [view, setView] = useState<'calendrier' | 'liste'>('calendrier');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const isN1 = role === 'N1';
+  const canRemind = isN1 && !delegation;
+  const [remindOpen, setRemindOpen] = useState(false);
+  const [publishedMessage, setPublishedMessage] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     moduleId: '',
@@ -140,8 +145,13 @@ export function EmdPage() {
         method: 'POST',
         body: JSON.stringify({ semestre: SEMESTER }),
       });
-      setNotice(`${result.published} ${tr('EMD publié(s)')} — ${result.notified} ${tr('étudiants et surveillants notifiés.')}`);
+      const message = `${result.published} ${tr('EMD publié(s)')} — ${result.notified} ${tr('étudiants et surveillants notifiés.')}`;
+      setNotice(message);
       await load();
+      if (canRemind) {
+        setPublishedMessage(message);
+        setRemindOpen(true);
+      }
     } catch (err) {
       const details = err instanceof ApiError ? (err.details as { conflicts?: EmdConflict[] } | undefined) : undefined;
       if (details?.conflicts?.length) setConflicts(details.conflicts);
@@ -184,13 +194,39 @@ export function EmdPage() {
               : 'Planning des examens publié.'
         }
         actions={
-          isN1 && drafts > 0 ? (
-            <Button variant="contained" onClick={() => void publish()}>
-              {tr('Publier')} {drafts} {tr('EMD')}
-            </Button>
+          isN1 ? (
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {canRemind && (
+                <Button
+                  variant="contained"
+                  color="success"
+                  startIcon={<SendIcon />}
+                  onClick={() => {
+                    setPublishedMessage(null);
+                    setRemindOpen(true);
+                  }}
+                >
+                  {tr('Envoyer aux surveillants')}
+                </Button>
+              )}
+              {drafts > 0 && (
+                <Button variant="contained" onClick={() => void publish()}>
+                  {tr('Publier')} {drafts} {tr('EMD')}
+                </Button>
+              )}
+            </Stack>
           ) : undefined
         }
       />
+      {canRemind && (
+        <TeacherRemindersDialog
+          open={remindOpen}
+          kind="emd"
+          publishedMessage={publishedMessage}
+          onClose={() => setRemindOpen(false)}
+          onSent={(message) => setNotice(message)}
+        />
+      )}
       {notice && <Alert severity="success" onClose={() => setNotice(null)} sx={{ mb: 2 }}>{notice}</Alert>}
       {error && (
         <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2 }}>

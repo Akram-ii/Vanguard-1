@@ -398,6 +398,14 @@ export const EXTRA_COPY_3: Record<'en' | 'ar', Record<string, string>> = {
     "Rappel : emploi du temps de la semaine": "Reminder: this week's timetable",
     "Rappel : surveillances d’EMD": "Reminder: exam supervision",
     "Rappel : ressources à déposer": "Reminder: resources to upload",
+    // Relances après publication
+    "Envoyer un e-mail aux enseignants ?": "Email the teachers?",
+    "Ne pas envoyer": "Don't send",
+    "Envoyer aux enseignants": "Send to teachers",
+    "Envoyer aux surveillants": "Send to supervisors",
+    "Envoyer l’emploi du temps aux enseignants": "Send the timetable to teachers",
+    "Envoyer les convocations de surveillance": "Send supervision notices",
+    "Relancer les enseignants sans ressources": "Remind teachers without resources",
   },
   ar: {
     'Vous n’êtes pas autorisé à consulter ce fichier.': 'غير مسموح لك بالاطلاع على هذا الملف.',
@@ -794,5 +802,13 @@ export const EXTRA_COPY_3: Record<'en' | 'ar', Record<string, string>> = {
     "Rappel : emploi du temps de la semaine": "تذكير: استعمال الزمن للأسبوع",
     "Rappel : surveillances d’EMD": "تذكير: حراسة الامتحانات",
     "Rappel : ressources à déposer": "تذكير: موارد يجب رفعها",
+    // Relances après publication
+    "Envoyer un e-mail aux enseignants ?": "إرسال بريد إلكتروني إلى الأساتذة؟",
+    "Ne pas envoyer": "عدم الإرسال",
+    "Envoyer aux enseignants": "إرسال إلى الأساتذة",
+    "Envoyer aux surveillants": "إرسال إلى الحراس",
+    "Envoyer l’emploi du temps aux enseignants": "إرسال استعمال الزمن إلى الأساتذة",
+    "Envoyer les convocations de surveillance": "إرسال استدعاءات الحراسة",
+    "Relancer les enseignants sans ressources": "تذكير الأساتذة الذين لم يرفعوا موارد",
   },
 };

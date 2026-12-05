@@ -32,9 +32,6 @@ import type { Role, Session } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
 import { EmptyState } from '../components/EmptyState';
 import { IndicatorsPanel } from '../components/IndicatorsPanel';
-import { TeacherRemindersDialog } from '../components/TeacherRemindersDialog';
-import Snackbar from '@mui/material/Snackbar';
-import ForwardToInboxIcon from '@mui/icons-material/ForwardToInbox';
 import { useNow } from '../hooks/useNow';
 import { useSessions } from '../hooks/useSessions';
 import { useTodayData, type TodayData } from '../hooks/useTodayData';
@@ -381,8 +378,7 @@ export function DashboardPage() {
   const { sessions, loading: sessionsLoading, error: sessionsError, refetch } = useSessions();
   const { data, failed, loading: dataLoading } = useTodayData();
   const [scanHelpOpen, setScanHelpOpen] = useState(false);
-  const [remindersOpen, setRemindersOpen] = useState(false);
-  const [remindersMessage, setRemindersMessage] = useState<string | null>(null);
+
 
   const currentRole: Role = role || 'A1';
   const uid = user?.uid || '';
@@ -450,32 +446,11 @@ export function DashboardPage() {
     <>
       {/* En-tête : salutation, date, contexte */}
       <Box component="header" sx={{ mb: 3, pb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'flex-end' }}>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="h1">{name ? fill(tr('Bonjour, {name}'), { name }) : tr('Bonjour')}</Typography>
-            <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: '0.92rem', '&::first-letter': { textTransform: 'uppercase' } }}>
-              {dateLabel} · {roleLabel} · {scope}
-            </Typography>
-          </Box>
-          {role === 'N1' && !delegation && (
-            <Button variant="outlined" startIcon={<ForwardToInboxIcon />} onClick={() => setRemindersOpen(true)} sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' } }}>
-              {tr('Relancer les enseignants')}
-            </Button>
-          )}
-        </Stack>
+        <Typography variant="h1">{name ? fill(tr('Bonjour, {name}'), { name }) : tr('Bonjour')}</Typography>
+        <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: '0.92rem', '&::first-letter': { textTransform: 'uppercase' } }}>
+          {dateLabel} · {roleLabel} · {scope}
+        </Typography>
       </Box>
-      {role === 'N1' && !delegation && (
-        <>
-          <TeacherRemindersDialog open={remindersOpen} onClose={() => setRemindersOpen(false)} onSent={setRemindersMessage} />
-          <Snackbar
-            open={Boolean(remindersMessage)}
-            autoHideDuration={6000}
-            onClose={() => setRemindersMessage(null)}
-            message={remindersMessage || ''}
-            anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-          />
-        </>
-      )}
 
       {/* Maintenant / Prochaine séance */}
       <Box component="section" aria-labelledby="today-now">

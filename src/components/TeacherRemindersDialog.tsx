@@ -57,22 +57,25 @@ interface SendResult {
   mailConfigured: boolean;
 }
 
-const KINDS: { kind: ReminderKind; label: string; hint: string; icon: ReactElement }[] = [
+const KINDS: { kind: ReminderKind; label: string; title: string; hint: string; icon: ReactElement }[] = [
   {
     kind: 'edt',
     label: 'Emploi du temps',
+    title: 'Envoyer l’emploi du temps aux enseignants',
     hint: 'Chaque enseignant reçoit la liste de ses séances de la semaine, avec les annulations.',
     icon: <CalendarMonthIcon fontSize="small" />,
   },
   {
     kind: 'emd',
     label: 'Surveillances d’EMD',
+    title: 'Envoyer les convocations de surveillance',
     hint: 'Chaque surveillant reçoit ses surveillances d’examens publiées à venir.',
     icon: <AssignmentIndIcon fontSize="small" />,
   },
   {
     kind: 'ressources',
     label: 'Ressources manquantes',
+    title: 'Relancer les enseignants sans ressources',
     hint: 'Chaque enseignant d’un module sans aucune ressource déposée reçoit un rappel.',
     icon: <FolderOffOutlinedIcon fontSize="small" />,
   },
@@ -87,15 +90,22 @@ export function TeacherRemindersDialog({
   open,
   onClose,
   onSent,
+  kind: fixedKind,
+  publishedMessage,
 }: {
   open: boolean;
   onClose: () => void;
   onSent: (message: string) => void;
+  /** Type imposé (EDT, EMD, ressources) : le sélecteur de type est masqué. */
+  kind?: ReminderKind;
+  /** Affiché juste après une publication : « EDT publié… », boutons « Ne pas envoyer » / « Envoyer ». */
+  publishedMessage?: string | null;
 }) {
   const { tr } = useI18n();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
-  const [kind, setKind] = useState<ReminderKind>('edt');
+  const [chosenKind, setKind] = useState<ReminderKind>('edt');
+  const kind = fixedKind || chosenKind;
   const [week, setWeek] = useState<ReminderWeek>(() => (new Date().getDay() >= 4 ? 'next' : 'current'));
   const [preview, setPreview] = useState<ReminderPreview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -174,9 +184,13 @@ export function TeacherRemindersDialog({
 
   return (
     <Dialog open={open} onClose={() => !sending && onClose()} fullWidth maxWidth="md" fullScreen={fullScreen} aria-labelledby="reminders-title">
-      <DialogTitle id="reminders-title">{tr('Relancer les enseignants')}</DialogTitle>
+      <DialogTitle id="reminders-title">
+        {publishedMessage ? tr('Envoyer un e-mail aux enseignants ?') : fixedKind ? tr(current.title) : tr('Relancer les enseignants')}
+      </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
+          {publishedMessage && <Alert severity="success">{publishedMessage}</Alert>}
+          {!fixedKind && (
           <ToggleButtonGroup
             exclusive
             value={kind}
@@ -192,6 +206,7 @@ export function TeacherRemindersDialog({
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
+          )}
           <Typography variant="body2" color="text.secondary">
             {tr(current.hint)}
           </Typography>
@@ -306,9 +321,9 @@ export function TeacherRemindersDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={sending}>
-          {tr('Annuler')}
+          {publishedMessage ? tr('Ne pas envoyer') : tr('Annuler')}
         </Button>
-        <Button variant="contained" startIcon={<SendIcon />} onClick={send} disabled={!sendable.length || sending || loading}>
+        <Button variant="contained" color="success" startIcon={<SendIcon />} onClick={send} disabled={!sendable.length || sending || loading}>
           {sending ? tr('Envoi…') : fill(tr('Envoyer à {n} enseignant(s)'), { n: sendable.length })}
         </Button>
       </DialogActions>

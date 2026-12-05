@@ -65,6 +65,8 @@ import type {
 } from '../../shared/types';
 import { apiFetch, downloadWithAuth } from '../api';
 import { useAuth } from '../auth/AuthProvider';
+import { TeacherRemindersDialog } from '../components/TeacherRemindersDialog';
+import SendIcon from '@mui/icons-material/Send';
 import { EmptyState } from '../components/EmptyState';
 import { FilePreview } from '../components/FilePreview';
 import { PageHeader } from '../components/PageHeader';
@@ -129,7 +131,9 @@ function titleFromFile(name: string): string {
 }
 
 export function ResourcesPage() {
-  const { role, claims, user } = useAuth();
+  const { role, claims, user, delegation } = useAuth();
+  const canRemind = role === 'N1' && !delegation;
+  const [remindOpen, setRemindOpen] = useState(false);
   const { lang, tr } = useI18n();
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('lg'));
@@ -649,9 +653,16 @@ export function ResourcesPage() {
             >
               {tr('Déposer une ressource')}
             </Button>
+          ) : canRemind ? (
+            <Button variant="contained" color="success" startIcon={<SendIcon />} onClick={() => setRemindOpen(true)}>
+              {tr('Relancer les enseignants sans ressources')}
+            </Button>
           ) : undefined
         }
       />
+      {canRemind && (
+        <TeacherRemindersDialog open={remindOpen} kind="ressources" onClose={() => setRemindOpen(false)} onSent={setSnackbar} />
+      )}
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>

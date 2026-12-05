@@ -65,6 +65,8 @@ import {
 } from '../utils/date';
 import { downloadTimetableIcs } from '../utils/export';
 import { useI18n } from '../i18n';
+import { TeacherRemindersDialog } from '../components/TeacherRemindersDialog';
+import SendIcon from '@mui/icons-material/Send';
 
 async function buildTimetableTableHtml(
   sessions: Session[],
@@ -158,7 +160,10 @@ async function downloadTimetablePdf(
 }
 
 export function TimetablePage() {
-  const { role } = useAuth();
+  const { role, delegation } = useAuth();
+  const canRemind = role === 'N1' && !delegation;
+  const [remindOpen, setRemindOpen] = useState(false);
+  const [publishedMessage, setPublishedMessage] = useState<string | null>(null);
   const { lang, tr } = useI18n();
   const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const { sessions, loading, error, refetch } = useSessions();
@@ -445,12 +450,15 @@ export function TimetablePage() {
         method: 'POST',
         body: JSON.stringify({ semestre: SEMESTER }),
       });
-      setSnackbar({
-        message: `${tr('EDT publié et verrouillé')} : ${result.published} ${tr('séance(s)')}.`,
-        severity: 'success',
-      });
+      const message = `${tr('EDT publié et verrouillé')} : ${result.published} ${tr('séance(s)')}.`;
       refetch();
       await loadExtras();
+      if (canRemind) {
+        setPublishedMessage(message);
+        setRemindOpen(true);
+      } else {
+        setSnackbar({ message, severity: 'success' });
+      }
     } catch (err) {
       const message =
         err instanceof ApiError
@@ -591,6 +599,19 @@ export function TimetablePage() {
                 <Button variant="outlined" color="warning" startIcon={<RuleIcon />} onClick={() => setReportOpen(true)}>
                   {tr('Rapport de conflits')}
                 </Button>
+                {canRemind && (
+                  <Button
+                    variant="contained"
+                    color="success"
+                    startIcon={<SendIcon />}
+                    onClick={() => {
+                      setPublishedMessage(null);
+                      setRemindOpen(true);
+                    }}
+                  >
+                    {tr('Envoyer aux enseignants')}
+                  </Button>
+                )}
                 <Button
                   variant="contained"
                   startIcon={<PublishIcon />}
@@ -868,6 +889,15 @@ export function TimetablePage() {
         }}
       />
 
+      {canRemind && (
+        <TeacherRemindersDialog
+          open={remindOpen}
+          kind="edt"
+          publishedMessage={publishedMessage}
+          onClose={() => setRemindOpen(false)}
+          onSent={(message) => setSnackbar({ message, severity: 'success' })}
+        />
+      )}
       <ConflictReportDialog open={reportOpen} onClose={() => setReportOpen(false)} onPublish={() => void publish()} />
 
       <Dialog
