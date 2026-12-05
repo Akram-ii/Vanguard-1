@@ -36,6 +36,7 @@ import WorkHistoryIcon from '@mui/icons-material/WorkHistory';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import SupervisorAccountIcon from '@mui/icons-material/SupervisorAccount';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Paper from '@mui/material/Paper';
@@ -75,7 +76,7 @@ export function AppShell() {
   const MANAGERS: Role[] = ['N1', 'N2', 'N3'];
   interface NavItem { to: string; label: string; short: string; icon: ReactElement; roles: Role[]; group: NavGroup }
   const navAll: NavItem[] = [
-    { to: '/', label: t.dashboard, short: tr('Accueil'), icon: <DashboardIcon />, roles: ALL, group: 'pilotage' },
+    { to: '/', label: tr('Aujourd’hui'), short: tr('Aujourd’hui'), icon: <DashboardIcon />, roles: ALL, group: 'pilotage' },
     { to: '/statistiques', label: tr('Statistiques'), short: tr('Stats'), icon: <InsightsIcon />, roles: MANAGERS, group: 'pilotage' },
     { to: '/charges', label: tr('Charges des enseignants'), short: tr('Charges'), icon: <WorkHistoryIcon />, roles: MANAGERS, group: 'pilotage' },
     { to: '/emploi-du-temps', label: t.timetable, short: tr('EDT'), icon: <CalendarMonthIcon />, roles: ALL, group: 'planning' },
@@ -429,6 +430,12 @@ export function AppShell() {
                 </MenuItem>
               ))}
             {(delegation || delegationsRecues.length > 0) && <Divider />}
+            {role && role !== 'A3' && (
+              <MenuItem component={RouterLink} to="/profil-academique" onClick={() => setUserMenu(null)}>
+                <BadgeOutlinedIcon fontSize="small" sx={{ marginInlineEnd: 1 }} />
+                {tr('Mon profil académique')}
+              </MenuItem>
+            )}
             <MenuItem disableRipple sx={{ display: { xs: 'flex', sm: 'none' }, gap: 1 }}>
               {(['fr', 'en', 'ar'] as Lang[]).map((code) => (
                 <Button key={code} size="small" variant={lang === code ? 'contained' : 'outlined'} onClick={() => setLang(code)} sx={{ minWidth: 48 }}>

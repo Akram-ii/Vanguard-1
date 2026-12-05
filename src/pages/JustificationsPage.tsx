@@ -29,6 +29,7 @@ import GavelIcon from '@mui/icons-material/Gavel';
 import PrintIcon from '@mui/icons-material/Print';
 import SendIcon from '@mui/icons-material/Send';
 import TuneIcon from '@mui/icons-material/Tune';
+import { useSearchParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import type {
   ExclusionCandidate,
@@ -265,7 +266,28 @@ export function JustificationsPage() {
   const { role } = useAuth();
   const { lang, tr } = useI18n();
   const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
-  const [tab, setTab] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = Number(searchParams.get('tab'));
+  const urlTab = searchParams.has('tab') && Number.isInteger(tabParam) && tabParam >= 0 && tabParam <= 3 ? tabParam : null;
+  const [tab, setTabState] = useState(urlTab ?? 0);
+  // Lien profond /justificatifs?tab=0|1|2|3 (depuis le cockpit « Aujourd'hui »).
+  useEffect(() => {
+    if (urlTab !== null) setTabState(urlTab);
+  }, [urlTab]);
+  const setTab = useCallback(
+    (next: number) => {
+      setTabState(next);
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          params.set('tab', String(next));
+          return params;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
   const [items, setItems] = useState<Justification[]>([]);
   const [catalog, setCatalog] = useState<Catalog>({ modules: [], groups: [] });
   const [loading, setLoading] = useState(true);

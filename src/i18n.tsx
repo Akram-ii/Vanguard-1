@@ -1745,7 +1745,7 @@ const EN_COPY_FIXES: Record<string, string> = {
   'version courante': 'current version',
 };
 
-function translateText(text: string, lang: Lang): string {
+export function translateText(text: string, lang: Lang): string {
   if (lang === 'fr') return text;
 
   for (const [key, frenchText] of Object.entries(DICT.fr)) {

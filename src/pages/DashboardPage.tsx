@@ -1,623 +1,715 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import Accordion from '@mui/material/Accordion';
+import AccordionDetails from '@mui/material/AccordionDetails';
+import AccordionSummary from '@mui/material/AccordionSummary';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
-import MenuItem from '@mui/material/MenuItem';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import LinearProgress from '@mui/material/LinearProgress';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
+import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
-import FolderOpenIcon from '@mui/icons-material/FolderOpen';
-import FactCheckIcon from '@mui/icons-material/FactCheck';
+import { alpha } from '@mui/material/styles';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import DeleteIcon from '@mui/icons-material/Delete';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import EventBusyIcon from '@mui/icons-material/EventBusy';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import InsightsIcon from '@mui/icons-material/Insights';
+import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
+import SecurityIcon from '@mui/icons-material/Security';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import { Link as RouterLink } from 'react-router-dom';
-import type { AbsenceDashboard, Cv, Justification, Memoire, MemoireStatut, Module, ModuleAffectation, Publication, Role, VoeuCampaign, VoeuStats } from '../../shared/types';
-import { apiFetch } from '../api';
+import type { Role, Session } from '../../shared/types';
 import { useAuth } from '../auth/AuthProvider';
-import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 import { IndicatorsPanel } from '../components/IndicatorsPanel';
-import { SessionCard } from '../components/SessionCard';
-import {
-  ChartHeader,
-  DonutChart,
-  HorizontalBarChart,
-  ProgressRing,
-  StatCard,
-  chartPalette,
-} from '../components/charts';
-import { brand } from '../theme';
+import { useNow } from '../hooks/useNow';
 import { useSessions } from '../hooks/useSessions';
-import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
-import { todayIso } from '../utils/date';
+import { useTodayData, type TodayData } from '../hooks/useTodayData';
 import { useI18n } from '../i18n';
+import { brand } from '../theme';
+import { formatShortDate } from '../utils/date';
+import {
+  absencesBeforeAlert,
+  modulesAtRisk,
+  pickHeroSession,
+  sessionTiming,
+  sessionsToClose,
+  todaysSessions,
+  upcomingSessions,
+  type SessionTiming,
+} from '../utils/today';
 
-const ROLE_DESCRIPTION: Record<Role, string> = {
-  A1: 'Vous consultez votre emploi du temps, vos absences et vos ressources. Aucune note n’est saisie ici.',
-  A2: 'Vous faites l’appel, déposez des ressources et suivez vos séances. Les notes restent sur PROGRES.',
-  A3: 'Vous consultez l’organisation logistique et l’emploi du temps en lecture seule.',
-  N1: 'Vous construisez et publiez l’emploi du temps de votre département et validez les justificatifs.',
-  N2: 'Vous supervisez les indicateurs de la faculté en lecture seule.',
-  N3: 'Vous bénéficiez d’une vue globale en lecture seule.',
+type Tone = 'urgent' | 'warning' | 'info' | 'neutral';
+
+interface InboxItem {
+  id: string;
+  count?: number;
+  icon?: ReactNode;
+  title: string;
+  description: string;
+  tone: Tone;
+  to: string;
+  cta: string;
+}
+
+const TONE_COLOR: Record<Tone, string> = {
+  urgent: brand.danger,
+  warning: brand.amber,
+  info: brand.azure,
+  neutral: brand.navy,
 };
 
-/** CDC v2.0 : CV académique, publications et encadrement des mémoires sont hors périmètre. */
-const OUT_OF_SCOPE_VISIBLE = false;
+/** Remplace {clé} dans une phrase déjà traduite. */
+function fill(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_m, key: string) => String(values[key] ?? ''));
+}
 
+function useLocale(): string {
+  const { lang } = useI18n();
+  return lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
+}
+
+function TimingLabel({ session, timing }: { session: Session; timing: SessionTiming }) {
+  const { tr } = useI18n();
+  const locale = useLocale();
+  if (timing.kind === 'live') return <>{fill(tr('En cours · se termine dans {n} min'), { n: timing.minutesLeft })}</>;
+  if (timing.kind === 'today') {
+    return (
+      <>
+        {timing.minutesUntil <= 90
+          ? fill(tr('Dans {n} min'), { n: timing.minutesUntil })
+          : fill(tr('Aujourd’hui à {h}'), { h: session.creneau.debut })}
+      </>
+    );
+  }
+  if (timing.kind === 'tomorrow') return <>{fill(tr('Demain à {h}'), { h: session.creneau.debut })}</>;
+  return (
+    <>
+      {formatShortDate(session.jour, locale)} · {session.creneau.debut}
+    </>
+  );
+}
+
+function buildInbox(
+  role: Role,
+  uid: string,
+  data: TodayData,
+  sessions: Session[],
+  now: Date,
+  tr: (text: string) => string,
+): InboxItem[] {
+  const items: InboxItem[] = [];
+  const push = (item: InboxItem) => {
+    if (item.count === undefined || item.count > 0) items.push(item);
+  };
+  const pendingJustifs = data.pendingJustifications?.length;
+  const pendingRatt = data.rattrapages?.filter((r) => r.statut === 'en_attente') || [];
+
+  if (role === 'A1' && data.absences) {
+    const atRisk = modulesAtRisk(data.absences.summaries);
+    const absences = data.absences.absences;
+    push({
+      id: 'risk',
+      count: atRisk.length,
+      title: tr('Module(s) au seuil d’absences'),
+      description: tr('Une absence injustifiée de plus peut déclencher l’alerte.'),
+      tone: atRisk.some((s) => s.alerte) ? 'urgent' : 'warning',
+      to: '/mes-absences',
+      cta: tr('Voir mes absences'),
+    });
+    push({
+      id: 'refused',
+      count: absences.filter((a) => a.justification?.statut === 'refuse').length,
+      title: tr('Justificatif(s) refusé(s)'),
+      description: tr('Déposez un nouveau document depuis vos absences.'),
+      tone: 'warning',
+      to: '/mes-absences',
+      cta: tr('Redéposer'),
+    });
+    push({
+      id: 'missing',
+      count: absences.filter((a) => a.presence.statut === 'absent' && !a.justification).length,
+      title: tr('Absence(s) sans justificatif'),
+      description: tr('Joignez un justificatif pour qu’il soit examiné.'),
+      tone: 'info',
+      to: '/mes-absences',
+      cta: tr('Justifier'),
+    });
+    push({
+      id: 'review',
+      count: absences.filter((a) => a.justification?.statut === 'en_attente').length,
+      title: tr('Justificatif(s) en cours d’examen'),
+      description: tr('Le chef de département n’a pas encore statué.'),
+      tone: 'neutral',
+      to: '/mes-absences',
+      cta: tr('Suivre'),
+    });
+  }
+
+  if (role === 'A2') {
+    const toClose = sessionsToClose(sessions, uid, now);
+    push({
+      id: 'close',
+      count: toClose.length,
+      title: tr('Séance(s) à clôturer'),
+      description: tr('Appel non clôturé sur les 7 derniers jours.'),
+      tone: 'warning',
+      to: toClose[0] ? `/seances/${toClose[0].id}/appel` : '/emploi-du-temps',
+      cta: tr('Faire l’appel'),
+    });
+    push({
+      id: 'ratt',
+      count: pendingRatt.filter((r) => r.enseignantId === uid).length,
+      title: tr('Rattrapage(s) en attente de décision'),
+      description: tr('Proposés au chef de département.'),
+      tone: 'info',
+      to: '/emploi-du-temps#rattrapages',
+      cta: tr('Suivre'),
+    });
+    push({
+      id: 'todayTeach',
+      count: todaysSessions(sessions, now).filter((s) => s.enseignantId === uid).length,
+      title: tr('Séance(s) aujourd’hui'),
+      description: tr('Votre journée d’enseignement.'),
+      tone: 'neutral',
+      to: '/emploi-du-temps',
+      cta: tr('Voir l’EDT'),
+    });
+  }
+
+  if (role === 'A3') {
+    const today = todaysSessions(sessions, now);
+    const horizon = new Date(now);
+    horizon.setDate(horizon.getDate() + 7);
+    const changes = sessions.filter(
+      (s) =>
+        (s.statut === 'rattrapage' || s.statut === 'annulee') &&
+        sessionTiming(s, now) !== null &&
+        new Date(`${s.jour}T00:00:00`) <= horizon,
+    );
+    push({
+      id: 'todayAll',
+      count: today.length,
+      title: tr('Séance(s) aujourd’hui'),
+      description: tr('Salles occupées dans votre périmètre.'),
+      tone: 'neutral',
+      to: '/emploi-du-temps',
+      cta: tr('Voir l’emploi du temps'),
+    });
+    push({
+      id: 'changes',
+      count: changes.length,
+      title: tr('Changement(s) sur 7 jours'),
+      description: tr('Rattrapages et annulations à répercuter sur les salles.'),
+      tone: 'info',
+      to: '/emploi-du-temps',
+      cta: tr('Voir l’emploi du temps'),
+    });
+  }
+
+  if (role === 'N1') {
+    push({
+      id: 'justifs',
+      count: pendingJustifs,
+      title: tr('Justificatif(s) en attente'),
+      description: tr('À accepter ou refuser (W2).'),
+      tone: 'urgent',
+      to: '/justificatifs?review=1',
+      cta: tr('Revue rapide'),
+    });
+    push({
+      id: 'ratt',
+      count: data.rattrapages ? pendingRatt.length : undefined,
+      title: tr('Rattrapage(s) à décider'),
+      description: tr('Propositions des enseignants (W4).'),
+      tone: 'warning',
+      to: '/emploi-du-temps#rattrapages',
+      cta: tr('Décider'),
+    });
+    push({
+      id: 'excl',
+      count: data.exclusions?.candidates.length,
+      title: tr('Candidat(s) à l’exclusion'),
+      description: tr('Étudiants au-delà du seuil, à instruire (W3).'),
+      tone: 'warning',
+      to: '/justificatifs?tab=3',
+      cta: tr('Instruire'),
+    });
+    push({
+      id: 'drafts',
+      count: sessions.filter((s) => s.statut === 'brouillon').length,
+      title: tr('Brouillon(s) à publier'),
+      description: tr('Séances encore invisibles des étudiants.'),
+      tone: 'info',
+      to: '/emploi-du-temps',
+      cta: tr('Publier'),
+    });
+    push({
+      id: 'voeux',
+      count: data.campaigns?.filter((c) => c.statut === 'ouverte').length,
+      title: tr('Campagne(s) de vœux ouverte(s)'),
+      description: tr('À clôturer avant l’affectation.'),
+      tone: 'neutral',
+      to: '/voeux',
+      cta: tr('Voir les vœux'),
+    });
+  }
+
+  if (role === 'N2') {
+    push({
+      id: 'confirm',
+      count: data.exclusions?.cases.filter((c) => c.statut === 'proposee').length,
+      title: tr('Exclusion(s) à confirmer'),
+      description: tr('Propositions transmises par les chefs de département.'),
+      tone: 'urgent',
+      to: '/justificatifs?tab=3',
+      cta: tr('Examiner'),
+    });
+  }
+
+  if ((role === 'N2' || role === 'N3') && pendingJustifs !== undefined) {
+    push({
+      id: 'justifsRead',
+      count: pendingJustifs,
+      title: tr('Justificatif(s) en attente'),
+      description: tr('Consultation en lecture seule.'),
+      tone: 'neutral',
+      to: '/justificatifs?tab=0',
+      cta: tr('Consulter'),
+    });
+  }
+
+  if (role === 'N2' || role === 'N3') {
+    items.push({
+      id: 'indicators',
+      icon: <InsightsIcon />,
+      title: tr(role === 'N3' ? 'Indicateurs globaux' : 'Indicateurs de la faculté'),
+      description: tr('Présence, absences, charges et examens.'),
+      tone: 'neutral',
+      to: '/statistiques',
+      cta: tr('Voir les indicateurs'),
+    });
+  }
+  if (role === 'N3') {
+    items.push({
+      id: 'audit',
+      icon: <SecurityIcon />,
+      title: tr('Journal d’audit'),
+      description: tr('Traçabilité des actions sensibles.'),
+      tone: 'neutral',
+      to: '/audit',
+      cta: tr('Ouvrir le journal'),
+    });
+  }
+
+  return items.slice(0, 4);
+}
+
+function InboxCard({ item }: { item: InboxItem }) {
+  const { isRtl } = useI18n();
+  const color = TONE_COLOR[item.tone];
+  return (
+    <Card sx={{ height: '100%', borderInlineStart: `3px solid ${color}` }}>
+      <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Stack direction="row" spacing={1.25} alignItems="center">
+          {item.count !== undefined ? (
+            <Typography
+              component="span"
+              sx={{ fontSize: '1.9rem', fontWeight: 700, lineHeight: 1, color, fontVariantNumeric: 'tabular-nums' }}
+            >
+              {item.count}
+            </Typography>
+          ) : (
+            <Box aria-hidden sx={{ color, display: 'flex' }}>
+              {item.icon}
+            </Box>
+          )}
+          <Typography fontWeight={600} sx={{ lineHeight: 1.3 }}>
+            {item.title}
+          </Typography>
+        </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+          {item.description}
+        </Typography>
+        <Box>
+          <Button
+            component={RouterLink}
+            to={item.to}
+            size="small"
+            endIcon={<ArrowForwardIcon sx={{ transform: isRtl ? 'scaleX(-1)' : undefined }} />}
+            sx={{ px: 1, ml: -1 }}
+            aria-label={`${item.cta} — ${item.title}`}
+          >
+            {item.cta}
+          </Button>
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SectionTitle({ id, children, action }: { id: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5, mt: 4 }} gap={1}>
+      <Typography id={id} variant="h2" component="h2">
+        {children}
+      </Typography>
+      {action}
+    </Stack>
+  );
+}
+
+/** Cockpit « Aujourd'hui » : ce qui se passe maintenant, ce qui attend une action, puis le pilotage. */
 export function DashboardPage() {
-  const { role, claims, user } = useAuth();
-  const { lang, t, tr } = useI18n();
-  const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
-  const { sessions, loading: sessionsLoading } = useSessions();
-  const [absences, setAbsences] = useState<AbsenceDashboard | null>(null);
-  const [pending, setPending] = useState<Justification[]>([]);
-  const [campaigns, setCampaigns] = useState<VoeuCampaign[]>([]);
-  const [stats, setStats] = useState<VoeuStats | null>(null);
-  const [modules, setModules] = useState<Module[]>([]);
-  const [voeuModuleId, setVoeuModuleId] = useState('');
-  const [voeuNiveau, setVoeuNiveau] = useState('M1');
-  const [voeuTypeCours, setVoeuTypeCours] = useState<'CM' | 'TD' | 'TP'>('CM');
-  const [voeuCreneauDebut, setVoeuCreneauDebut] = useState('09:00');
-  const [voeuCreneauFin, setVoeuCreneauFin] = useState('10:30');
-  const [voeuContraintes, setVoeuContraintes] = useState('');
-  const [voeuSubmitting, setVoeuSubmitting] = useState(false);
-  const [voeuFeedback, setVoeuFeedback] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
-  const [cvs, setCvs] = useState<Cv[]>([]);
-  const [cvGrade, setCvGrade] = useState('');
-  const [cvFormation, setCvFormation] = useState('');
-  const [cvEnseignement, setCvEnseignement] = useState('');
-  const [cvRecherche, setCvRecherche] = useState('');
-  const [cvEncadrements, setCvEncadrements] = useState('');
-  const [cvSaving, setCvSaving] = useState(false);
-  const [cvFeedback, setCvFeedback] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
-  const [affectationModuleId, setAffectationModuleId] = useState('');
-  const [affectation, setAffectation] = useState<ModuleAffectation | null>(null);
-  const [affectationFeedback, setAffectationFeedback] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
-  const [memoires, setMemoires] = useState<Memoire[]>([]);
-  const [memoireFeedback, setMemoireFeedback] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
-  const [publications, setPublications] = useState<Publication[]>([]);
-  const [orcid, setOrcid] = useState('');
-  const [publishing, setPublishing] = useState(false);
-  const [pubFeedback, setPubFeedback] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
-  const MEMOIRE_STATUTS: MemoireStatut[] = ['sujet_propense', 'sujet_valide', 'redaction', 'presoutenance', 'depot'];
+  const { role, claims, user, profile, delegation } = useAuth();
+  const { t, tr, isRtl } = useI18n();
+  const locale = useLocale();
+  const now = useNow();
+  const { sessions, loading: sessionsLoading, error: sessionsError, refetch } = useSessions();
+  const { data, failed, loading: dataLoading } = useTodayData();
+  const [scanHelpOpen, setScanHelpOpen] = useState(false);
 
-  const loadVoeuStats = useCallback(async (campagneId: string) => {
-    if (!campagneId) return;
-    try {
-      const data = await apiFetch<VoeuStats>(`/voeux/campagnes/${campagneId}/stats`);
-      setStats(data);
-    } catch {
-      // Keep dashboard functional if stats are unavailable.
-    }
-  }, []);
-
-  const closeVoeuCampaign = useCallback(async (campagneId: string) => {
-    try {
-      await apiFetch(`/voeux/campagnes/${campagneId}/close`, { method: 'POST' });
-      setVoeuFeedback({ message: 'Campagne fermée.', severity: 'success' });
-    } catch (err) {
-      setVoeuFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-    }
-  }, []);
-
-  const openVoeuCampaign = useCallback(async (moduleId: string) => {
-    try {
-      const campaign = await apiFetch<VoeuCampaign>('/voeux/campagnes', {
-        method: 'POST',
-        body: JSON.stringify({ moduleId }),
-      });
-      setVoeuFeedback({
-        message: `Campagne de vœux ouverte pour le module ${moduleId}.`,
-        severity: 'success',
-      });
-      return campaign;
-    } catch (err) {
-      setVoeuFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-      return null;
-    }
-  }, []);
-
-  const submitVoeu = useCallback(
-    async (event: FormEvent) => {
-      event.preventDefault();
-      if (!user?.uid) return;
-      const campaign = campaigns.find((item) => item.moduleId === voeuModuleId) || null;
-      if (!campaign) {
-        setVoeuFeedback({ message: 'Sélectionnez un module.', severity: 'error' });
-        return;
-      }
-      setVoeuSubmitting(true);
-      setVoeuFeedback(null);
-      try {
-        await apiFetch(`/voeux`, {
-          method: 'POST',
-          body: JSON.stringify({
-            campagneId: campaign.id,
-            enseignantId: user.uid,
-            moduleId: campaign.moduleId,
-            niveau: voeuNiveau,
-            typeCours: voeuTypeCours,
-            creneaux: [{ debut: voeuCreneauDebut, fin: voeuCreneauFin }],
-            contraintes: voeuContraintes,
-          }),
-        });
-        setVoeuFeedback({ message: 'Vœu soumis. Le département a été notifié.', severity: 'success' });
-        setVoeuContraintes('');
-      } catch (err) {
-        setVoeuFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-      } finally {
-        setVoeuSubmitting(false);
-      }
-    },
-    [campaigns, user?.uid, voeuContraintes, voeuCreneauDebut, voeuCreneauFin, voeuModuleId, voeuNiveau, voeuTypeCours],
+  const currentRole: Role = role || 'A1';
+  const uid = user?.uid || '';
+  const hero = useMemo(() => pickHeroSession(sessions, now), [sessions, now]);
+  const nextSessions = useMemo(
+    () => upcomingSessions(sessions, now).filter((s) => s.id !== hero?.session.id).slice(0, 3),
+    [sessions, now, hero?.session.id],
+  );
+  const inbox = useMemo(
+    () => buildInbox(currentRole, uid, data, sessions, now, tr),
+    [currentRole, uid, data, sessions, now, tr],
   );
 
-  const saveCv = useCallback(async () => {
-    if (!user?.uid) return;
-    setCvSaving(true);
-    setCvFeedback(null);
-    try {
-      const saved = await apiFetch<Cv>('/cvs', {
-        method: 'POST',
-        body: JSON.stringify({
-          userId: user.uid,
-          grade: cvGrade,
-          formation: cvFormation,
-          enseignement: cvEnseignement,
-          recherche: cvRecherche,
-          encadrements: cvEncadrements,
-        }),
-      });
-      setCvs((prev) => {
-        const rest = prev.filter((item) => item.userId !== saved.userId);
-        return [...rest, saved];
-      });
-      setCvFeedback({ message: 'CV enregistré.', severity: 'success' });
-    } catch (err) {
-      setCvFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-    } finally {
-      setCvSaving(false);
+  const name = profile?.nom?.split(' ')[0] || profile?.nom || '';
+  const roleLabel = delegation ? tr('Adjoint pédagogique') : t.roles[currentRole];
+  const scope = claims?.departement || claims?.faculte || tr('Périmètre global');
+  const dateLabel = new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(now);
+
+  const arrow = <ArrowForwardIcon sx={{ transform: isRtl ? 'scaleX(-1)' : undefined }} />;
+
+  function heroCta(session: Session, timing: SessionTiming) {
+    const soon = timing.kind === 'live' || timing.kind === 'today';
+    if (currentRole === 'A2' && soon && session.enseignantId === uid) {
+      return (
+        <Button component={RouterLink} to={`/seances/${session.id}/appel`} variant="contained" color="secondary" endIcon={arrow}>
+          {tr('Faire l’appel')}
+        </Button>
+      );
     }
-  }, [user?.uid, cvGrade, cvFormation, cvEnseignement, cvRecherche, cvEncadrements]);
-
-  const loadAffectation = useCallback(async () => {
-    if (!affectationModuleId) return;
-    try {
-      const data = await apiFetch<ModuleAffectation>(`/affectations/modules/${affectationModuleId}`);
-      setAffectation(data);
-      setAffectationFeedback(null);
-    } catch (err) {
-      setAffectationFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
+    if (currentRole === 'A1') {
+      return soon ? (
+        <Button variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => setScanHelpOpen(true)}>
+          {tr('Scanner le QR')}
+        </Button>
+      ) : (
+        <Button component={RouterLink} to="/ressources" variant="contained" endIcon={arrow}>
+          {tr('Voir les ressources')}
+        </Button>
+      );
     }
-  }, [affectationModuleId]);
+    return (
+      <Button component={RouterLink} to="/emploi-du-temps" variant="contained" endIcon={arrow}>
+        {tr(currentRole === 'A2' ? 'Voir l’EDT' : 'Voir l’emploi du temps')}
+      </Button>
+    );
+  }
 
-  const advanceMemoire = useCallback(async (memoire: Memoire) => {
-    const index = MEMOIRE_STATUTS.indexOf(memoire.statut);
-    const next = MEMOIRE_STATUTS[index + 1];
-    if (!next) return;
-    try {
-      const updated = await apiFetch<Memoire>(`/memoires/${memoire.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ statut: next }),
-      });
-      setMemoires((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-      setMemoireFeedback({ message: `Jalon avancé : ${updated.statut}`, severity: 'success' });
-    } catch (err) {
-      setMemoireFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-    }
-  }, []);
-
-  const importOrcid = useCallback(async () => {
-    if (!orcid) return;
-    setPublishing(true);
-    setPubFeedback(null);
-    try {
-      const result = await apiFetch<{ imported: number; duplicates: number; total: number }>('/publications/orcid', {
-        method: 'POST',
-        body: JSON.stringify({ orcid }),
-      });
-      setPubFeedback({
-        message: `Import ORCID terminé : ${result.imported} ajoutée(s), ${result.duplicates} doublon(s) sur ${result.total} publication(s).`,
-        severity: 'success',
-      });
-      const pubs = await apiFetch<Publication[]>('/publications');
-      setPublications(pubs);
-    } catch (err) {
-      setPubFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-    } finally {
-      setPublishing(false);
-    }
-  }, [orcid]);
-
-  const deletePublication = useCallback(async (id: string) => {
-    try {
-      await apiFetch(`/publications/${id}`, { method: 'DELETE' });
-      setPublications((prev) => prev.filter((pub) => pub.id !== id));
-      setPubFeedback({ message: 'Publication supprimée.', severity: 'success' });
-    } catch (err) {
-      setPubFeedback({ message: err instanceof Error ? err.message : 'Erreur.', severity: 'error' });
-    }
-  }, []);
-
-  const loadDashboard = useCallback(() => {
-    if (!role || !user) return;
-    if (role === 'A1') {
-      apiFetch<AbsenceDashboard>('/me/absences')
-        .then((data) => setAbsences(data))
-        .catch(() => undefined);
-    }
-    if (role === 'N1' || role === 'N2' || role === 'N3') {
-      apiFetch<Justification[]>('/justifications?statut=en_attente')
-        .then((data) => setPending(data))
-        .catch(() => undefined);
-    }
-    // Les vœux et l'affectation ont leur propre page (/voeux).
-    if (role === 'A2') {
-      apiFetch<Cv[]>('/cvs')
-        .then((data) => {
-          setCvs(data);
-          const own = data.find((item) => item.userId === user.uid);
-          if (own) {
-            setCvGrade(own.grade);
-            setCvFormation(own.formation);
-            setCvEnseignement(own.enseignement);
-            setCvRecherche(own.recherche);
-            setCvEncadrements(own.encadrements);
-          }
-        })
-        .catch(() => undefined);
-      apiFetch<Memoire[]>('/memoires')
-        .then(setMemoires)
-        .catch(() => undefined);
-    }
-    if (role === 'A1' || role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') {
-      apiFetch<Publication[]>('/publications')
-        .then(setPublications)
-        .catch(() => undefined);
-    }
-  }, [role, user, loadVoeuStats]);
-
-  useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
-
-  useRealtimeTableSync(
-    ['presences', 'justificatifs', 'seances', 'modules', 'campagnes_voeux', 'voeux'],
-    loadDashboard,
-    Boolean(role && user),
-  );
-
-  const upcoming = useMemo(() => {
-    const today = todayIso();
-    return sessions
-      .filter((session) => session.jour >= today)
-      .sort((a, b) => a.jour.localeCompare(b.jour) || a.creneau.debut.localeCompare(b.creneau.debut))
-      .slice(0, 3);
-  }, [sessions]);
-
-  const drafts = sessions.filter((session) => session.statut === 'brouillon').length;
-  const maxRate = absences?.summaries.reduce(
-    (highest, summary) => Math.max(highest, summary.tauxInjustifie),
-    0,
-  ) || 0;
-  const alerts = absences?.summaries.filter((summary) => summary.alerte).length || 0;
-
-  const absenceTotals = useMemo(() => {
-    const summaries = absences?.summaries || [];
-    return {
-      justified: summaries.reduce((sum, summary) => sum + summary.absencesJustifiees, 0),
-      unjustified: summaries.reduce((sum, summary) => sum + summary.absencesInjustifiees, 0),
-    };
-  }, [absences]);
-
-  const memoireSegments = useMemo(() => {
-    const labels: Record<string, string> = {
-      sujet_propense: 'Sujet proposé',
-      sujet_valide: 'Sujet validé',
-      redaction: 'Rédaction',
-      presoutenance: 'Pré-soutenance',
-      depot: 'Dépôt',
-    };
-    const colors = [chartPalette.navy, chartPalette.azure, chartPalette.green, chartPalette.amber, chartPalette.red];
-    return MEMOIRE_STATUTS.map((statut, index) => ({
-      label: labels[statut] || statut,
-      value: memoires.filter((memoire) => memoire.statut === statut).length,
-      color: colors[index % colors.length],
-    }));
-  }, [memoires]);
+  // ===== Radar =====
+  const riskModules = data.absences ? modulesAtRisk(data.absences.summaries) : [];
+  const topCandidates = [...(data.exclusions?.candidates || [])]
+    .sort((a, b) => b.absencesInjustifiees - a.absencesInjustifiees)
+    .slice(0, 5);
+  const closeList = currentRole === 'A2' ? sessionsToClose(sessions, uid, now).slice(0, 5) : [];
+  const showRadar =
+    (currentRole === 'A1' && riskModules.length > 0) ||
+    ((currentRole === 'N1' || currentRole === 'N2') && topCandidates.length > 0) ||
+    (currentRole === 'A2' && closeList.length > 0);
 
   return (
     <>
-      <PageHeader
-        title="Tableau de bord"
-        subtitle={tr(ROLE_DESCRIPTION[role || 'A1'])}
-        actions={
-          <>
-            <Button component={RouterLink} to="/emploi-du-temps" variant="contained" startIcon={<CalendarMonthIcon />}>
-              {tr('Emploi du temps')}
-            </Button>
-            {(role === 'A1' || role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
-              <Button component={RouterLink} to="/ressources" variant="outlined" startIcon={<FolderOpenIcon />}>
-                {tr('Ressources')}
-              </Button>
-            )}
-          </>
-        }
-      />
-
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
-          gap: 2,
-          mb: 3,
-        }}
-      >
-        <StatCard
-          label={tr('Rôle')}
-          value={role ? t.roles[role] : '—'}
-          helper={claims?.departement || tr('Périmètre global')}
-        />
-        <StatCard
-          label={tr('Séances visibles')}
-          value={sessionsLoading ? '…' : sessions.length}
-          helper={drafts > 0 ? `${drafts} ${tr('brouillon(s) à publier')}` : tr('Aucun brouillon en attente')}
-        />
-        {role === 'A1' ? (
-          <>
-            <StatCard
-              label={tr('Taux injustifié max.')}
-              value={`${Math.round(maxRate * 100)} %`}
-              helper={alerts > 0 ? `${alerts} ${tr('module(s) au-dessus du seuil')}` : tr('Sous le seuil d’alerte')}
-            />
-            <StatCard
-              label={tr('Module(s) en alerte')}
-              value={alerts}
-              helper={tr('Calculé sur les absences injustifiées')}
-            />
-          </>
-        ) : role === 'A2' ? (
-          <>
-            <StatCard
-              label={tr('Prochaine séance')}
-              value={upcoming[0]?.creneau.debut || '—'}
-              helper={upcoming[0]?.moduleIntitule || tr('Aucune séance à venir')}
-            />
-            <Card sx={{ height: '100%' }}>
-              <CardContent sx={{ py: 2.25, display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <Typography variant="overline" color="text.secondary">
-                  {tr('Appel')}
-                </Typography>
-                {upcoming[0] ? (
-                  <Button
-                    component={RouterLink}
-                    to={`/seances/${upcoming[0].id}/appel`}
-                    variant="contained"
-                    color="secondary"
-                    sx={{ mt: 1.5 }}
-                    fullWidth
-                  >
-                    {tr('Appel de la séance')}
-                  </Button>
-                ) : (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                    {tr('Aucune séance à venir.')}
-                  </Typography>
-                )}
-              </CardContent>
-            </Card>
-          </>
-        ) : (
-          <>
-            <StatCard
-              label={tr('Justificatifs en attente')}
-              value={pending.length}
-              helper={tr('File de validation N1')}
-            />
-            <StatCard
-              label={tr('Périmètre')}
-              value={claims?.departement || 'Global'}
-              helper={claims?.faculte || tr('Toutes facultés')}
-            />
-          </>
-        )}
+      {/* En-tête : salutation, date, contexte */}
+      <Box component="header" sx={{ mb: 3, pb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Typography variant="h1">{name ? fill(tr('Bonjour, {name}'), { name }) : tr('Bonjour')}</Typography>
+        <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: '0.92rem', '&::first-letter': { textTransform: 'uppercase' } }}>
+          {dateLabel} · {roleLabel} · {scope}
+        </Typography>
       </Box>
 
-      {role === 'A1' && absences && absences.summaries.length > 0 && (
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.55fr) minmax(0, 1fr)' },
-            gap: 2,
-            mb: 3,
-          }}
-        >
-          <Card>
+      {/* Maintenant / Prochaine séance */}
+      <Box component="section" aria-labelledby="today-now">
+        <Typography id="today-now" variant="overline" color="text.secondary" component="h2" sx={{ display: 'block', mb: 1 }}>
+          {hero?.timing.kind === 'live' ? tr('Maintenant') : tr('Prochaine séance')}
+        </Typography>
+        {sessionsLoading ? (
+          <Skeleton variant="rounded" height={168} aria-label={tr('Chargement')} />
+        ) : sessionsError ? (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={refetch}>
+                {tr('Réessayer')}
+              </Button>
+            }
+          >
+            {sessionsError}
+          </Alert>
+        ) : hero ? (
+          <Card
+            sx={{
+              borderColor: hero.timing.kind === 'live' ? brand.green : brand.border,
+              backgroundColor: hero.timing.kind === 'live' ? alpha(brand.green, 0.03) : 'background.paper',
+            }}
+          >
             <CardContent>
-              <ChartHeader
-                title={tr('Absences injustifiées et seuil')}
-                subtitle={tr('Le repère sombre indique le seuil configuré pour chaque module.')}
-              />
-              <HorizontalBarChart
-                data={absences.summaries.map((summary) => ({
-                  label: summary.comptee === false ? `${summary.moduleIntitule} (${tr('non comptée')})` : summary.moduleIntitule,
-                  value: summary.absencesInjustifiees,
-                  marker: summary.comptee === false ? undefined : summary.seuil,
-                  color: summary.alerte ? chartPalette.red : summary.preavis ? chartPalette.amber : chartPalette.green,
-                  hint: `${summary.moduleIntitule} : ${summary.absencesInjustifiees} ${tr('absence(s) injustifiée(s)')} (${tr('seuil')} ${summary.seuil})`,
-                }))}
-                unit=""
-                max={Math.max(6, ...absences.summaries.map((s) => s.seuil + 1))}
-              />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
-              <ChartHeader title={tr('Absences justifiées et injustifiées')} />
-              <DonutChart
-                segments={[
-                  { label: tr('Justifiées'), value: absenceTotals.justified, color: chartPalette.green },
-                  { label: tr('Injustifiées'), value: absenceTotals.unjustified, color: chartPalette.red },
-                ]}
-                centerValue={absenceTotals.justified + absenceTotals.unjustified}
-                centerLabel={tr('absences')}
-              />
-            </CardContent>
-          </Card>
-        </Box>
-      )}
-
-      {role === 'A2' && memoires.length > 0 && (
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <ChartHeader
-              title={tr('Avancement des mémoires')}
-              subtitle={tr('Répartition des mémoires par jalon du parcours.')}
-            />
-            <HorizontalBarChart data={memoireSegments} />
-          </CardContent>
-        </Card>
-      )}
-
-      {(role === 'N1' || role === 'N2' || role === 'N3') && pending.length > 0 && (
-        <Alert
-          severity="warning"
-          sx={{ mb: 3 }}
-          action={
-            <Button component={RouterLink} to="/justificatifs" color="inherit" size="small" startIcon={<FactCheckIcon />}>
-              {tr('Traiter')}
-            </Button>
-          }
-        >
-          {pending.length} {tr('justificatif(s) attendent une décision.')}
-        </Alert>
-      )}
-
-      {(role === 'N1' || role === 'N2' || role === 'N3') && <IndicatorsPanel />}
-
-
-      {OUT_OF_SCOPE_VISIBLE && role === 'A2' && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h2">{tr('Mon CV académique')}</Typography>
-          {cvFeedback && <Alert severity={cvFeedback.severity} sx={{ mb: 2 }}>{cvFeedback.message}</Alert>}
-          <Card>
-            <CardContent>
-              <Stack spacing={2}>
-                <Typography variant="subtitle1">{tr('CV académique — export institutionnel (B-04)')}</Typography>
-                <TextField label={tr('Grade / HDR')} value={cvGrade} onChange={(event) => setCvGrade(event.target.value)} />
-                <TextField label={tr('Formation')} value={cvFormation} onChange={(event) => setCvFormation(event.target.value)} />
-                <TextField label={tr('Enseignement')} multiline minRows={2} value={cvEnseignement} onChange={(event) => setCvEnseignement(event.target.value)} />
-                <TextField label={tr('Recherche')} multiline minRows={2} value={cvRecherche} onChange={(event) => setCvRecherche(event.target.value)} />
-                <TextField label={tr('Encadrements')} multiline minRows={2} value={cvEncadrements} onChange={(event) => setCvEncadrements(event.target.value)} />
-                <Stack direction="row" spacing={2}>
-                  <Button variant="contained" onClick={() => void saveCv()} disabled={cvSaving}>{tr('Enregistrer')}</Button>
-                  <Button variant="outlined" onClick={() => window.print()}>{tr('Exporter PDF')}</Button>
-                </Stack>
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ md: 'center' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                    <Chip
+                      size="small"
+                      label={<TimingLabel session={hero.session} timing={hero.timing} />}
+                      sx={{
+                        backgroundColor: hero.timing.kind === 'live' ? brand.green : alpha(brand.navy, 0.08),
+                        color: hero.timing.kind === 'live' ? '#fff' : brand.navy,
+                      }}
+                    />
+                    <Chip size="small" variant="outlined" label={hero.session.type} />
+                    {hero.session.statut === 'rattrapage' && <Chip size="small" variant="outlined" label={tr('Rattrapage')} />}
+                  </Stack>
+                  <Typography variant="h2" component="p" sx={{ mb: 0.5, overflowWrap: 'anywhere' }}>
+                    {hero.session.moduleIntitule}
+                  </Typography>
+                  <Typography color="text.secondary" variant="body2">
+                    {hero.session.creneau.debut}–{hero.session.creneau.fin} · {hero.session.groupeLibelle} ·{' '}
+                    {tr('Salle')} {hero.session.salleLibelle || hero.session.salleCode} · {hero.session.enseignantNom}
+                  </Typography>
+                </Box>
+                <Box sx={{ flexShrink: 0 }}>{heroCta(hero.session, hero.timing)}</Box>
               </Stack>
             </CardContent>
           </Card>
+        ) : (
+          <EmptyState
+            compact
+            icon={<EventBusyIcon />}
+            title={tr('Aucune séance à venir')}
+            description={tr('Rien de prévu dans votre périmètre pour le moment.')}
+            action={
+              <Button component={RouterLink} to="/emploi-du-temps" variant="outlined" startIcon={<CalendarMonthIcon />}>
+                {tr('Voir l’emploi du temps')}
+              </Button>
+            }
+          />
+        )}
+      </Box>
+
+      {/* À traiter */}
+      <Box component="section" aria-labelledby="today-inbox">
+        <SectionTitle id="today-inbox">{tr('À traiter')}</SectionTitle>
+        <Box aria-live="polite" aria-busy={dataLoading || sessionsLoading}>
+          {dataLoading || sessionsLoading ? (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2 }}>
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} variant="rounded" height={150} />
+              ))}
+            </Box>
+          ) : inbox.length === 0 ? (
+            <EmptyState compact icon={<TaskAltIcon />} title={tr('Rien à traiter pour le moment')} description={tr('Tout est à jour.')} />
+          ) : (
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+                gap: 2,
+              }}
+            >
+              {inbox.map((item) => (
+                <InboxCard key={item.id} item={item} />
+              ))}
+            </Box>
+          )}
+          {!dataLoading && failed.length > 0 && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              {tr('Certaines informations sont momentanément indisponibles.')}
+            </Typography>
+          )}
         </Box>
-      )}
+      </Box>
 
-
-      {OUT_OF_SCOPE_VISIBLE && (role === 'A1' || role === 'A2' || role === 'N1' || role === 'N2' || role === 'N3') && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h2">{tr('Publications')}</Typography>
-          {role === 'A2' && pubFeedback && <Alert severity={pubFeedback.severity}>{pubFeedback.message}</Alert>}
+      {/* Radar */}
+      {!dataLoading && showRadar && (
+        <Box component="section" aria-labelledby="today-radar">
+          <SectionTitle id="today-radar">{tr('Radar')}</SectionTitle>
           <Card>
-            <CardContent>
-              {role === 'A2' && (
-                <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
-                  <TextField label={tr('Identifiant ORCID (ex : 0000-0002-1825-0097)')} value={orcid} onChange={(event) => setOrcid(event.target.value)} />
-                  <Button variant="contained" onClick={() => void importOrcid()} disabled={publishing || !orcid}>{tr('Importer via ORCID')}</Button>
-                </Stack>
-              )}
-              {publications.length === 0 ? (
-                <Alert severity="info">
-                  {tr(role === 'A2' ? 'Aucune publication importée.' : 'Aucune publication disponible.')}
-                </Alert>
-              ) : (
-                <Stack spacing={1}>
-                  {publications.map((pub) => (
-                    <Box key={pub.id} sx={{ borderBottom: '1px solid', borderColor: 'divider', pb: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                      <Box sx={{ flex: 1, minWidth: 200 }}>
-                        <Typography variant="body1">{pub.titre}</Typography>
-                        <Typography variant="body2" color="text.secondary">{pub.auteurs.join(', ')}{pub.doi ? ` — DOI : ${pub.doi}` : ''}</Typography>
-                      </Box>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <Chip label={tr(pub.statut === 'doublon' ? 'Doublon' : 'Importée')} size="small" color={pub.statut === 'doublon' ? 'default' : 'success'} />
-                        {role === 'A2' && (
-                          <Button size="small" variant="outlined" color="error" onClick={() => void deletePublication(pub.id)} startIcon={<DeleteIcon />}>
-                            {tr('Supprimer')}
-                          </Button>
-                        )}
-                      </Box>
+            <List disablePadding>
+              {currentRole === 'A1' &&
+                riskModules.map((summary) => {
+                  const left = absencesBeforeAlert(summary);
+                  const color = summary.alerte ? 'error' : 'warning';
+                  return (
+                    <ListItemButton key={summary.moduleId} component={RouterLink} to="/mes-absences" divider sx={{ display: 'block', py: 1.5 }}>
+                      <Stack direction="row" justifyContent="space-between" gap={1} flexWrap="wrap">
+                        <Typography fontWeight={600}>{summary.moduleIntitule}</Typography>
+                        <Chip size="small" color={color} variant="outlined" label={tr(summary.alerte ? 'Alerte' : 'Préavis')} />
+                      </Stack>
+                      <LinearProgress
+                        variant="determinate"
+                        color={color}
+                        value={Math.min(100, (summary.absencesInjustifiees / (summary.seuil + 1)) * 100)}
+                        sx={{ my: 1, height: 6 }}
+                        aria-label={`${summary.absencesInjustifiees} / ${summary.seuil}`}
+                      />
+                      <Typography variant="body2" color="text.secondary">
+                        {summary.absencesInjustifiees} {tr('absence(s) injustifiée(s)')} · {tr('seuil')} {summary.seuil} ·{' '}
+                        {summary.alerte
+                          ? tr('seuil dépassé')
+                          : fill(tr('il reste {n} absence(s) avant l’alerte'), { n: left })}
+                      </Typography>
+                    </ListItemButton>
+                  );
+                })}
+              {(currentRole === 'N1' || currentRole === 'N2') &&
+                topCandidates.map((c) => (
+                  <ListItemButton
+                    key={`${c.etudiantId}-${c.moduleId}`}
+                    component={RouterLink}
+                    to="/justificatifs?tab=3"
+                    divider
+                    sx={{ py: 1.25, gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography fontWeight={600}>{c.etudiantNom}</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {c.moduleIntitule} · {c.groupeLibelle}
+                      </Typography>
                     </Box>
-                  ))}
-                </Stack>
-              )}
-            </CardContent>
+                    <Chip
+                      size="small"
+                      color="error"
+                      variant="outlined"
+                      label={`${c.absencesInjustifiees} abs. / ${tr('seuil')} ${c.seuil}`}
+                    />
+                  </ListItemButton>
+                ))}
+              {currentRole === 'A2' &&
+                closeList.map((s) => (
+                  <ListItemButton
+                    key={s.id}
+                    component={RouterLink}
+                    to={`/seances/${s.id}/appel`}
+                    divider
+                    sx={{ py: 1.25, gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography fontWeight={600}>{s.moduleIntitule}</Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
+                        {formatShortDate(s.jour, locale)} · {s.creneau.debut} · {s.groupeLibelle}
+                      </Typography>
+                    </Box>
+                    <Typography variant="body2" fontWeight={600} color="primary">
+                      {tr('Clôturer l’appel')}
+                    </Typography>
+                  </ListItemButton>
+                ))}
+            </List>
           </Card>
         </Box>
       )}
 
-      {OUT_OF_SCOPE_VISIBLE && role === 'A2' && (
-        <Box sx={{ mb: 3 }}>
-          <Typography variant="h2">{tr('Suivi des mémoires')}</Typography>
-          {memoireFeedback && <Alert severity={memoireFeedback.severity}>{memoireFeedback.message}</Alert>}
-          {memoires.length === 0 ? (
-            <Alert severity="info">{tr('Aucun mémoire encadré pour le moment.')}</Alert>
-          ) : (
-            <Stack spacing={2}>
-              {memoires.map((memoire) => (
-                <Card key={memoire.id}>
-                  <CardContent>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} flexWrap="wrap">
-                      <Box>
-                        <Typography variant="h3">{memoire.sujet || memoire.moduleId || memoire.id}</Typography>
-                        <Typography variant="body2" color="text.secondary">{tr('Étudiant')} : {memoire.etudiantId}</Typography>
-                      </Box>
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <Chip label={memoire.statut} color="primary" size="small" />
-                        <Button size="small" variant="contained" onClick={() => void advanceMemoire(memoire)}>{tr('Avancer le jalon')}</Button>
-                      </Stack>
-                    </Stack>
-                  </CardContent>
-                </Card>
-              ))}
+      {/* Prochaines séances */}
+      {!sessionsLoading && nextSessions.length > 0 && (
+        <Box component="section" aria-labelledby="today-next">
+          <SectionTitle
+            id="today-next"
+            action={
+              <Button component={RouterLink} to="/emploi-du-temps" endIcon={arrow} size="small">
+                {tr('Tout voir')}
+              </Button>
+            }
+          >
+            {tr('Prochaines séances')}
+          </SectionTitle>
+          <Card>
+            <List disablePadding>
+              {nextSessions.map((s) => {
+                const timing = sessionTiming(s, now);
+                return (
+                  <ListItemButton
+                    key={s.id}
+                    component={RouterLink}
+                    to="/emploi-du-temps"
+                    divider
+                    sx={{ py: 1.25, gap: 2, alignItems: 'flex-start' }}
+                  >
+                    <Box sx={{ width: { xs: 88, sm: 120 }, flexShrink: 0 }}>
+                      <Typography variant="body2" fontWeight={600} sx={{ textTransform: 'capitalize' }}>
+                        {timing?.kind === 'tomorrow' ? tr('Demain') : timing?.kind === 'today' || timing?.kind === 'live' ? tr('Aujourd’hui') : formatShortDate(s.jour, locale)}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {s.creneau.debut}–{s.creneau.fin}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
+                        {s.moduleIntitule}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {s.type} · {s.groupeLibelle} · {tr('Salle')} {s.salleLibelle || s.salleCode}
+                      </Typography>
+                    </Box>
+                  </ListItemButton>
+                );
+              })}
+            </List>
+          </Card>
+        </Box>
+      )}
+
+      {/* Pilotage (après les actions) */}
+      {(currentRole === 'N1' || currentRole === 'N2' || currentRole === 'N3') && (
+        <Accordion sx={{ mt: 4 }} disableGutters slotProps={{ transition: { unmountOnExit: true } }}>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="pilotage-content" id="pilotage-header">
+            <Stack direction="row" spacing={1} alignItems="center">
+              <InsightsIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+              <Typography fontWeight={600}>{tr('Pilotage — indicateurs')}</Typography>
             </Stack>
-          )}
-        </Box>
+          </AccordionSummary>
+          <AccordionDetails id="pilotage-content">
+            <IndicatorsPanel />
+          </AccordionDetails>
+        </Accordion>
       )}
 
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
-        <Typography variant="h2">{tr('Prochaines séances')}</Typography>
-        <Button component={RouterLink} to="/emploi-du-temps" endIcon={<ArrowForwardIcon />}>
-          {tr('Tout voir')}
-        </Button>
-      </Stack>
-      {upcoming.length === 0 ? (
-        <Alert severity="info">{tr('Aucune séance à venir dans votre périmètre.')}</Alert>
-      ) : (
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' },
-            gap: 2,
-          }}
-        >
-          {upcoming.map((session) => (
-            <SessionCard key={session.id} session={session} role={role || 'A1'} />
-          ))}
-        </Box>
-      )}
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 4, textAlign: 'center' }}>
+        {t.noGradesNotice}
+      </Typography>
 
-      <Alert severity="success" sx={{ mt: 4 }}>
-        {tr('Ce module ne permet aucune saisie de notes : les résultats restent exclusivement dans PROGRES.')}
-      </Alert>
+      <Dialog open={scanHelpOpen} onClose={() => setScanHelpOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{tr('Scanner le QR')}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {tr('Ouvrez l’appareil photo de votre téléphone et scannez le QR affiché par l’enseignant. Le lien ouvre la page de présence ; l’enseignant valide ensuite votre demande.')}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setScanHelpOpen(false)}>{tr('Fermer')}</Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }

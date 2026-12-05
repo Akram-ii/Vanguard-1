@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -213,6 +214,15 @@ export function TimetablePage() {
   useEffect(() => {
     void loadExtras();
   }, [loadExtras]);
+
+  // Lien profond /emploi-du-temps#rattrapages (cockpit « Aujourd'hui »).
+  const { hash } = useLocation();
+  const hasRattrapages = rattrapages.length > 0;
+  useEffect(() => {
+    if (hash !== '#rattrapages' || !hasRattrapages) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById('rattrapages')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, [hash, hasRattrapages]);
 
   useRealtimeTableSync(['seances', 'audit_logs'], () => {
     void loadExtras();
@@ -738,7 +748,7 @@ export function TimetablePage() {
       )}
 
       {rattrapages.length > 0 && (
-        <Box sx={{ mt: 4 }} className="no-print">
+        <Box id="rattrapages" sx={{ mt: 4, scrollMarginTop: 80 }} className="no-print">
           <Typography variant="h2" sx={{ mb: 2 }}>
             {tr('Rattrapages et remplacements (W4)')}
           </Typography>
