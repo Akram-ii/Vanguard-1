@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import type { Notification } from '../../shared/types';
 import { useNotifications } from '../hooks/useNotifications';
 import { apiFetch } from '../api';
+import { translateNotificationMessage } from '../utils/notificationText';
 import { useI18n } from '../i18n';
 import { BrowserNotifSettings } from './BrowserNotifications';
 
@@ -108,8 +109,8 @@ export function NotificationBell() {
                 sx={{ alignItems: 'flex-start', bgcolor: notification.readAt ? 'transparent' : 'action.hover' }}
               >
                 <ListItemText
-                  primary={notification.titre}
-                  secondary={`${notification.message} · ${timeAgo(notification.createdAt, lang)}`}
+                  primary={tr(notification.titre)}
+                  secondary={`${translateNotificationMessage(notification.message, lang)} · ${timeAgo(notification.createdAt, lang)}`}
                   primaryTypographyProps={{ fontWeight: notification.readAt ? 500 : 700 }}
                   secondaryTypographyProps={{ sx: { mt: 0.5 } }}
                 />

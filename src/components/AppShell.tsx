@@ -1,4 +1,6 @@
 import { useState, type ReactElement } from 'react';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import AppBar from '@mui/material/AppBar';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
@@ -49,6 +51,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n, type Lang } from '../i18n';
 import { brand, fonts } from '../theme';
 import { BrandLogo } from './Brand';
+import { readJson, writeJson } from '../utils/localStore';
 import { NotificationBell } from './NotificationBell';
 import { BrowserNotifPrompt } from './BrowserNotifications';
 import { Copilot } from './Copilot';
@@ -56,6 +59,7 @@ import { Copilot } from './Copilot';
 const DRAWER_WIDTH = 264;
 const DRAWER_COLLAPSED_WIDTH = 80;
 const APPBAR_HEIGHT = 64;
+const SIDEBAR_KEY = 'vanguard:sidebar-expanded';
 
 export function AppShell() {
   const { profile, claims, role, signOut, delegation, delegationsRecues, switchDelegation } = useAuth();
@@ -67,11 +71,22 @@ export function AppShell() {
   const desktop = useMediaQuery(theme.breakpoints.up('sm'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
-  const [sidebarHovered, setSidebarHovered] = useState(false);
+  // Barre latérale : rail d'icônes ou menu complet, choisi avec un bouton dédié (mémorisé).
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    readJson(SIDEBAR_KEY, false, (value): value is boolean => typeof value === 'boolean'),
+  );
+  const toggleSidebar = () => {
+    setSidebarOpen((open) => {
+      writeJson(SIDEBAR_KEY, !open);
+      return !open;
+    });
+  };
   const location = useLocation();
-  // On persistent layouts the navigation is always a compact icon rail. It
-  // expands over the content while the pointer is inside, then collapses again.
-  const sidebarExpanded = !desktop || sidebarHovered;
+  const sidebarExpanded = !desktop || sidebarOpen;
+  const drawerWidth = sidebarOpen ? DRAWER_WIDTH : DRAWER_COLLAPSED_WIDTH;
+  const widthTransition = theme.transitions.create(['width', 'margin'], {
+    duration: theme.transitions.duration.shorter,
+  });
   type NavGroup = 'pilotage' | 'planning' | 'suivi' | 'gestion';
   const ALL: Role[] = ['A1', 'A2', 'A3', 'N1', 'N2', 'N3'];
   const MANAGERS: Role[] = ['N1', 'N2', 'N3'];
@@ -132,12 +147,6 @@ export function AppShell() {
 
   const drawer = (
     <Box
-      onMouseEnter={() => {
-        if (desktop) setSidebarHovered(true);
-      }}
-      onMouseLeave={() => {
-        if (desktop) setSidebarHovered(false);
-      }}
       sx={{
         height: '100%',
         display: 'flex',
@@ -149,8 +158,8 @@ export function AppShell() {
       <Box
         sx={{
           px: sidebarExpanded ? 2.5 : 1.25,
-          py: 2.25,
-          minHeight: 86,
+          py: 1,
+          minHeight: APPBAR_HEIGHT,
           display: 'flex',
           alignItems: 'center',
           justifyContent: sidebarExpanded ? 'flex-start' : 'center',
@@ -159,7 +168,7 @@ export function AppShell() {
         <BrandLogo
           inverted
           showText={sidebarExpanded}
-          size={sidebarExpanded ? 50 : 38}
+          size={sidebarExpanded ? 44 : 38}
         />
       </Box>
       <List sx={{ px: sidebarExpanded ? 1.25 : 1, py: 1, flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
@@ -178,6 +187,7 @@ export function AppShell() {
             ) : index > 0 ? (
               <Divider sx={{ borderColor: alpha('#fff', 0.08), my: 1, mx: 1 }} />
             ) : null)}
+            <Tooltip title={sidebarExpanded ? '' : item.label} placement={isRtl ? 'left' : 'right'} disableHoverListener={sidebarExpanded}>
             <ListItemButton
               component={RouterLink}
               to={item.to}
@@ -227,10 +237,41 @@ export function AppShell() {
               <ListItemIcon>{item.icon}</ListItemIcon>
               {sidebarExpanded && <ListItemText primary={item.label} />}
             </ListItemButton>
+            </Tooltip>
             </Box>
           );
         })}
       </List>
+      {desktop && (
+        <Box sx={{ px: sidebarExpanded ? 1.25 : 1, pb: 1 }}>
+          <Tooltip title={sidebarExpanded ? '' : t.expandSidebar} placement={isRtl ? 'left' : 'right'}>
+            <ListItemButton
+              onClick={toggleSidebar}
+              aria-expanded={sidebarOpen}
+              aria-controls="app-sidebar"
+              aria-label={sidebarOpen ? t.collapseSidebar : t.expandSidebar}
+              sx={{
+                minHeight: 40,
+                borderRadius: '6px',
+                px: sidebarExpanded ? 1.75 : 0,
+                justifyContent: sidebarExpanded ? 'flex-start' : 'center',
+                color: alpha('#fff', 0.7),
+                '& .MuiListItemIcon-root': { color: alpha('#fff', 0.6), minWidth: sidebarExpanded ? 36 : 0, justifyContent: 'center' },
+                '&:hover': { backgroundColor: alpha('#fff', 0.06), color: '#fff' },
+                '&:hover .MuiListItemIcon-root': { color: '#fff' },
+                '&:focus-visible': { outline: `2px solid ${alpha('#fff', 0.7)}`, outlineOffset: -2 },
+              }}
+            >
+              <ListItemIcon>
+                {sidebarOpen !== isRtl ? <ChevronLeftIcon /> : <ChevronRightIcon />}
+              </ListItemIcon>
+              {sidebarExpanded && (
+                <ListItemText primary={t.collapseSidebar} primaryTypographyProps={{ fontSize: '0.84rem', fontWeight: 500 }} />
+              )}
+            </ListItemButton>
+          </Tooltip>
+        </Box>
+      )}
       <Box
         sx={{
           borderTop: `1px solid ${alpha('#fff', 0.08)}`,
@@ -309,7 +350,13 @@ export function AppShell() {
         position="fixed"
         color="inherit"
         className="no-print"
-        sx={{ zIndex: theme.zIndex.drawer + 1, borderBottom: `1px solid ${brand.border}` }}
+        sx={{
+          zIndex: theme.zIndex.drawer + 1,
+          borderBottom: `1px solid ${brand.border}`,
+          width: { sm: `calc(100% - ${drawerWidth}px)` },
+          marginInlineStart: { sm: `${drawerWidth}px` },
+          transition: widthTransition,
+        }}
       >
         <Toolbar sx={{ gap: 1 }}>
           {!desktop && (
@@ -463,8 +510,9 @@ export function AppShell() {
         id="app-sidebar"
         className="no-print"
         sx={{
-          width: { sm: DRAWER_COLLAPSED_WIDTH },
+          width: { sm: drawerWidth },
           flexShrink: { sm: 0 },
+          transition: widthTransition,
         }}
       >
         {desktop ? (
@@ -474,16 +522,14 @@ export function AppShell() {
             anchor={isRtl ? 'right' : 'left'}
             sx={{
               '& .MuiDrawer-paper': {
-                width: sidebarExpanded ? DRAWER_WIDTH : DRAWER_COLLAPSED_WIDTH,
-                transition: theme.transitions.create('width', {
-                  duration: theme.transitions.duration.shorter,
-                }),
+                width: drawerWidth,
+                transition: widthTransition,
                 overflowX: 'hidden',
                 boxSizing: 'border-box',
-                top: APPBAR_HEIGHT,
-                height: `calc(100% - ${APPBAR_HEIGHT}px)`,
+                top: 0,
+                height: '100%',
                 border: 'none',
-                borderInlineStart: `1px solid ${alpha('#fff', 0.06)}`,
+                backgroundColor: brand.navyDeep,
                 boxShadow: 'none',
               },
             }}
@@ -516,7 +562,8 @@ export function AppShell() {
           flexGrow: 1,
           p: { xs: 2, sm: 3, md: 4 },
           pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', sm: 3, md: 4 },
-          width: { sm: `calc(100% - ${DRAWER_COLLAPSED_WIDTH}px)` },
+          width: { sm: `calc(100% - ${drawerWidth}px)` },
+          transition: widthTransition,
           mt: `${APPBAR_HEIGHT}px`,
           minWidth: 0,
         }}

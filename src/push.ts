@@ -1,5 +1,7 @@
 import type { Notification as AppNotification } from '../shared/types';
 import { apiFetch } from './api';
+import { translateText, type Lang } from './i18n';
+import { translateNotificationMessage } from './utils/notificationText';
 
 /**
  * Notifications du navigateur.
@@ -112,8 +114,16 @@ export async function sendTestNotification(): Promise<void> {
   await showLocal({ id: `test-${Date.now()}`, titre: 'Notifications activées', message: 'Vous recevrez les alertes de R2 Pédagogie.', lien: '/' });
 }
 
-async function showLocal(n: { id: string; titre: string; message: string; lien?: string }): Promise<void> {
+async function showLocal(raw: { id: string; titre: string; message: string; lien?: string }): Promise<void> {
   if (browserNotifState() !== 'granted') return;
+  // Langue choisie dans l'application (I18nProvider la reporte sur <html lang>).
+  const htmlLang = document.documentElement.lang;
+  const lang: Lang = htmlLang === 'ar' || htmlLang === 'en' ? htmlLang : 'fr';
+  const n = {
+    ...raw,
+    titre: translateText(raw.titre, lang),
+    message: translateNotificationMessage(translateText(raw.message, lang), lang),
+  };
   const reg = registration || (await navigator.serviceWorker.getRegistration());
   const options: NotificationOptions = { body: n.message, icon: '/icon-192.png', badge: '/icon-192.png', tag: n.id, data: { url: n.lien || '/' } };
   if (reg) await reg.showNotification(n.titre, options);
