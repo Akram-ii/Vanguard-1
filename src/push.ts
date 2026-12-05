@@ -132,6 +132,12 @@ async function showLocal(raw: { id: string; titre: string; message: string; lien
 
 /** Nouvelle notification reçue en temps réel : repli local si le push n'est pas actif et l'onglet est caché. */
 export function notifyInBrowser(n: AppNotification): void {
-  if (pushActive || !document.hidden) return;
+  if (pushActive || !document.hidden || !browserChannelEnabled) return;
   void showLocal({ id: n.id, titre: n.titre, message: n.message, lien: n.lien });
+}
+
+/** N-04 : canal « navigateur » choisi par l'utilisateur (mis à jour par NotificationChannels). */
+let browserChannelEnabled = true;
+export function setBrowserChannelEnabled(enabled: boolean): void {
+  browserChannelEnabled = enabled;
 }

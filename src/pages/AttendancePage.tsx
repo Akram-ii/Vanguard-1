@@ -36,6 +36,8 @@ import { usePresences } from '../hooks/usePresences';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { formatLongDate } from '../utils/date';
 import { useI18n } from '../i18n';
+import { createOfficialPdf, drawTable, pdfText } from '../utils/pdf';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 
 interface RosterResponse {
   session: Session;
@@ -185,6 +187,41 @@ export function AttendancePage() {
     if (!id || !roster) return;
     try {
       await downloadWithAuth(`/sessions/${id}/attendance-sheet`, `appel-${roster.session.moduleIntitule}-${roster.session.jour}.xlsx`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr('Téléchargement impossible.'));
+    }
+  }
+
+  // P-09 : liste d'appel imprimable, en secours (inscrits de la séance datée, cases à cocher et signature).
+  async function downloadRollCallPdf() {
+    if (!roster) return;
+    const s = roster.session;
+    try {
+      const { pdf, y, margin, width } = await createOfficialPdf({
+        code: 'P-09',
+        title: `Liste d’appel — ${s.moduleIntitule} (${s.type})`,
+        subtitle: `${s.jour} | ${s.creneau.debut}-${s.creneau.fin} | ${s.groupeLibelle || s.groupeId} | salle ${s.salleCode} | ${s.enseignantNom}`,
+      });
+      const students = [...roster.students].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+      const usable = width - margin * 2;
+      let end = drawTable(pdf, {
+        x: margin,
+        y,
+        widths: [10, usable - 10 - 22 - 22 - 40, 22, 22, 40],
+        header: ['N°', 'Étudiant', 'Présent', 'Absent', 'Signature'],
+        rows: students.map((st, i) => [String(i + 1), st.nom, '[  ]', '[  ]', '']),
+        fontSize: 9,
+      });
+      if (end > pdf.internal.pageSize.getHeight() - 40) {
+        pdf.addPage();
+        end = 20;
+      }
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.text(pdfText(`Inscrits : ${students.length}    Présents : ______    Absents : ______`), margin, end + 10);
+      pdf.text(pdfText('Signature de l’enseignant :'), margin, end + 22);
+      pdf.text(pdfText('Les présences doivent être saisies dans R2 Pédagogie (import de la feuille ou appel web).'), margin, end + 34);
+      pdf.save(`P-09_appel_${s.moduleIntitule.replace(/\s+/g, '_')}_${s.jour}.pdf`);
     } catch (err) {
       setError(err instanceof Error ? err.message : tr('Téléchargement impossible.'));
     }
@@ -379,6 +416,9 @@ export function AttendancePage() {
               </Stack>
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
+              <Button variant="outlined" startIcon={<PictureAsPdfIcon />} onClick={() => void downloadRollCallPdf()}>
+                {tr('Liste d’appel imprimable (PDF)')}
+              </Button>
               <Button variant="outlined" startIcon={<FileDownloadIcon />} onClick={() => void downloadSheet()}>
                 {tr('Télécharger la feuille Excel')}
               </Button>

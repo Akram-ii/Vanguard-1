@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import webpush from 'web-push';
 import { supabase } from '../supabase.js';
+import { getNotificationPreferences } from './notificationPreferences.js';
 import { HttpError } from '../utils.js';
 
 /**
@@ -80,6 +81,7 @@ export interface PushPayload {
 /** Envoie la notification sur tous les appareils abonnés de l'utilisateur ; supprime les abonnements expirés. */
 export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
   if (!loadKeys()) return;
+  if (!(await getNotificationPreferences(userId)).push) return; // N-04 : notifications du navigateur désactivées
   const { data, error } = await supabase
     .from('push_subscriptions')
     .select('id, endpoint, p256dh, auth')

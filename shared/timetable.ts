@@ -123,9 +123,34 @@ function slotsOverlap(a: TimeSlot, b: TimeSlot): boolean {
     toMinutesShared(b.debut) < toMinutesShared(a.fin);
 }
 
+/** E-11 : sous-groupe de TP (A ou B), porté par le libellé du groupe de la séance (« G1 · TP A »). */
+export type SousGroupe = 'A' | 'B';
+export const SUBGROUP_SEPARATOR = ' · TP ';
+
+export function parseSubgroup(groupeLibelle: string | undefined): SousGroupe | undefined {
+  const match = / · TP ([AB])$/.exec(groupeLibelle || '');
+  return match ? (match[1] as SousGroupe) : undefined;
+}
+
+export function subgroupLabel(groupLabel: string, sousGroupe?: SousGroupe): string {
+  return sousGroupe ? `${groupLabel}${SUBGROUP_SEPARATOR}${sousGroupe}` : groupLabel;
+}
+
+/**
+ * Étudiants d'un sous-groupe : première moitié (A) ou seconde moitié (B) de la liste du groupe,
+ * dans l'ordre de la liste. Sans sous-groupe : tout le groupe.
+ */
+export function studentsOfSubgroup<T>(students: T[], sousGroupe?: SousGroupe): T[] {
+  if (!sousGroupe) return students;
+  const half = Math.ceil(students.length / 2);
+  return sousGroupe === 'A' ? students.slice(0, half) : students.slice(half);
+}
+
 export interface ConflictCandidate {
   type: SessionType;
   groupeId: string;
+  /** E-11 : sous-groupe de TP ; deux sous-groupes différents du même groupe ne sont pas en conflit. */
+  sousGroupe?: SousGroupe;
   enseignantId: string;
   salleCode: string;
   jour: string;
@@ -191,7 +216,11 @@ export function evaluateSessionConflicts(params: {
         creneau: other.creneau,
         jour: candidate.jour,
       });
-    } else if (other.groupeId === candidate.groupeId) {
+    } else if (
+      other.groupeId === candidate.groupeId &&
+      // E-11 : les sous-groupes A et B d'un même groupe peuvent avoir TP en même temps.
+      !(candidate.sousGroupe && parseSubgroup(other.groupeLibelle) && candidate.sousGroupe !== parseSubgroup(other.groupeLibelle))
+    ) {
       conflicts.push({
         type: 'groupe',
         message: `Conflit groupe (${candidate.jour}) : ${other.groupeLibelle} a déjà « ${other.moduleIntitule} » (${other.type}, ${other.creneau.debut}–${other.creneau.fin}).`,

@@ -15,7 +15,9 @@ import {
   formatSectionLabel,
   getSectionKey,
   isStudyDayIso,
+  parseSubgroup,
   parseWeeklySessionId,
+  subgroupLabel,
   type ConflictDetail,
 } from '../../shared/timetable.js';
 import {
@@ -56,9 +58,11 @@ export interface SessionInput {
   jour: string;
   creneau: { debut: string; fin: string };
   semestre: string;
-  recurrence?: 'hebdomadaire' | 'ponctuelle';
+  recurrence?: 'hebdomadaire' | 'ponctuelle' | 'quinzaine';
   weeks?: number;
   scope?: 'single' | 'series';
+  /** E-11 : sous-groupe de TP (A ou B). */
+  sousGroupe?: 'A' | 'B';
 }
 
 export type Conflict = ConflictDetail;
@@ -817,11 +821,19 @@ export async function createSession(
     enseignantId: input.enseignantId,
   });
 
-  const isWeekly = input.recurrence === 'hebdomadaire';
-  const weeksCount = isWeekly ? Math.max(1, Math.min(24, input.weeks || DEFAULT_SEMESTER_WEEKS)) : 1;
+  if (input.sousGroupe && input.type !== 'TP') {
+    throw new HttpError(422, 'Les sous-groupes ne concernent que les TP.');
+  }
+  // E-11 : « quinzaine » = une semaine sur deux (semaine A si la date de départ est en semaine A, sinon B).
+  const isFortnight = input.recurrence === 'quinzaine';
+  const isWeekly = input.recurrence === 'hebdomadaire' || isFortnight;
+  const stepDays = isFortnight ? 14 : 7;
+  const weeksCount = isWeekly
+    ? Math.max(1, Math.min(24, input.weeks || (isFortnight ? Math.ceil(DEFAULT_SEMESTER_WEEKS / 2) : DEFAULT_SEMESTER_WEEKS)))
+    : 1;
   const planning = await planDatedSlots({
     departement: actor.departement,
-    jours: Array.from({ length: weeksCount }, (_, i) => addDaysIso(input.jour, i * 7)),
+    jours: Array.from({ length: weeksCount }, (_, i) => addDaysIso(input.jour, i * stepDays)),
     creneau: input.creneau,
   });
   const dates = planning.planned;
@@ -841,6 +853,7 @@ export async function createSession(
     const candidate = {
       type: input.type,
       groupeId: resolved.group.id,
+      sousGroupe: input.sousGroupe,
       enseignantId: input.enseignantId,
       salleCode: room.code,
       jour: date,
@@ -893,7 +906,7 @@ export async function createSession(
     departement: module.departement,
     faculte: module.faculte,
     moduleIntitule: module.intitule,
-    groupeLibelle: resolved.displayGroupLabel,
+    groupeLibelle: subgroupLabel(resolved.displayGroupLabel, input.sousGroupe),
     enseignantNom: teacher.nom || 'Enseignant',
     salleLibelle: `${room.code} — ${room.batiment}`,
     createdAt: now,
@@ -913,8 +926,9 @@ export async function createSession(
       sectionKey: resolved.sectionKey,
       jour: input.jour,
       creneau: input.creneau,
-      recurrence: isWeekly ? 'hebdomadaire' : 'ponctuelle',
+      recurrence: isFortnight ? 'quinzaine' : isWeekly ? 'hebdomadaire' : 'ponctuelle',
       weeks: weeksCount,
+      sousGroupe: input.sousGroupe || null,
       seriesId,
       datesExclues: planning.skipped,
       seancesRamadan: dates.filter((d) => d.ramadan).length,
@@ -1015,11 +1029,14 @@ export async function updateDraftSession(
     maps: resolved.maps,
     excludeIds,
   });
+  // E-11 : le sous-groupe est conservé à la modification (ou changé s'il est fourni).
+  const sousGroupe = input.type === 'TP' ? input.sousGroupe || parseSubgroup(existing.groupeLibelle) : undefined;
   const allConflicts: Conflict[] = [...placement.conflicts];
   for (const item of plannedDates) {
     const candidate = {
       type: input.type,
       groupeId: resolved.group.id,
+      sousGroupe,
       enseignantId: input.enseignantId,
       salleCode: room.code,
       jour: item.jour,
@@ -1068,7 +1085,7 @@ export async function updateDraftSession(
     departement: module.departement,
     faculte: module.faculte,
     module_intitule: module.intitule,
-    groupe_libelle: resolved.displayGroupLabel,
+    groupe_libelle: subgroupLabel(resolved.displayGroupLabel, sousGroupe),
     enseignant_nom: teacher.nom || 'Enseignant',
     salle_libelle: `${room.code} — ${room.batiment}`,
   };

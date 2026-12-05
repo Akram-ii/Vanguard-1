@@ -21,6 +21,19 @@ npm run dev
 
 Ouvrir : **http://localhost:5173**
 
+### Variante Docker Compose
+
+Même prérequis Supabase et même `.env` ; Docker remplace Node.js en local. Une seule image construit le frontend et lance l’API, qui sert aussi l’application :
+
+```bash
+docker compose up --build -d                       # http://localhost:4000
+docker compose --profile seed run --rm seed        # données de démo (équivaut à npm run seed:reset)
+docker compose logs -f app
+docker compose down
+```
+
+`VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` sont lues dans `.env` au moment du build : relancer `docker compose up --build` après les avoir changées. `HOST_PORT=8080` change le port publié. Pour les notifications du navigateur sur un téléphone, renseigner `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` dans `.env` afin que les clés survivent à la recréation du conteneur, et `APP_PUBLIC_URL` pour les liens des QR codes.
+
 Les buckets Supabase Storage privés `ressources` et `justifications` sont créés automatiquement par la migration `0004_storage_buckets.sql` ou par `npm run seed`. Aucun fichier n’est écrit sur le disque du serveur.
 
 Documentation OpenAPI / Swagger UI : **http://localhost:4000/api/docs** (JSON : `http://localhost:4000/api/openapi.json`)

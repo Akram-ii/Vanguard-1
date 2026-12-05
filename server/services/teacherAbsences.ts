@@ -13,6 +13,13 @@ import { notifyN1Department, notifyUser } from './notifications.js';
 import { emailUser, longDate } from './mailer.js';
 import { getSession, notifySessionAudience, replaceSessionTeacher } from './sessions.js';
 
+import {
+  buildMonthlyTeacherAbsenceReport,
+  isValidMonth,
+  previousMonth,
+  type MonthlyTeacherAbsenceReport,
+} from '../teacherAbsenceReport.js';
+
 /** AE-02 / AE-04 : statut d'absence porté par les séances (visible des étudiants). */
 async function flagSessions(ids: string[], patch: Record<string, unknown>): Promise<void> {
   if (!ids.length) return;
@@ -434,4 +441,86 @@ export async function decideTeacherAbsence(
     metadata: { ...input, remplacantNom },
   });
   return updated;
+}
+
+// ---------------------------------------------------------------------------
+// AE-08 : synthèse mensuelle envoyée au doyen (N2)
+// ---------------------------------------------------------------------------
+
+async function loadAbsencesForMonth(scope: { faculte?: string; departement?: string }, mois: string): Promise<AbsenceEnseignant[]> {
+  const [y, m] = mois.split('-').map(Number);
+  const first = `${mois}-01`;
+  const next = new Date(y, m, 1);
+  const end = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
+  let query = supabase.from('absences_enseignants').select('*').gte('date_debut', first).lt('date_debut', end);
+  if (scope.departement) query = query.eq('departement', scope.departement);
+  else if (scope.faculte) query = query.eq('faculte', scope.faculte);
+  const { data, error } = await query;
+  if (error) throw new HttpError(500, error.message);
+  return (data || []).map((row) => mapAbsence(row as Record<string, unknown>));
+}
+
+export async function getMonthlyTeacherAbsenceReport(actor: AuthUser, mois: string): Promise<MonthlyTeacherAbsenceReport> {
+  if (!isValidMonth(mois)) throw new HttpError(422, 'Mois invalide (format AAAA-MM).');
+  if (actor.role === 'N1') {
+    return buildMonthlyTeacherAbsenceReport(await loadAbsencesForMonth({ departement: actor.departement || '' }, mois), mois, actor.departement || '');
+  }
+  if (actor.role === 'N2') {
+    return buildMonthlyTeacherAbsenceReport(await loadAbsencesForMonth({ faculte: actor.faculte || '' }, mois), mois, actor.faculte || '');
+  }
+  if (actor.role === 'N3') return buildMonthlyTeacherAbsenceReport(await loadAbsencesForMonth({}, mois), mois, 'Université');
+  throw new HttpError(403, 'Synthèse réservée au département, à la faculté et au rectorat.');
+}
+
+/** Envoie la synthèse du mois à chaque doyen (N2) : une fois par mois et par doyen. */
+export async function sendMonthlyTeacherAbsenceReports(mois: string, faculte?: string): Promise<number> {
+  if (!isValidMonth(mois)) return 0;
+  let deansQuery = supabase.from('users').select('id, faculte').eq('profil', 'N2');
+  if (faculte) deansQuery = deansQuery.eq('faculte', faculte);
+  const { data: deans, error } = await deansQuery;
+  if (error) throw new HttpError(500, error.message);
+  const dedupKey = `synthese_absences_enseignants_${mois}`;
+  let sent = 0;
+  for (const dean of deans || []) {
+    const uid = String(dean.id);
+    const faculte = String(dean.faculte || '');
+    const { data: already } = await supabase.from('notifications').select('id').eq('user_id', uid).eq('dedup_key', dedupKey).maybeSingle();
+    if (already) continue;
+    const report = buildMonthlyTeacherAbsenceReport(await loadAbsencesForMonth({ faculte }, mois), mois, faculte);
+    const t = report.totaux;
+    await notifyUser(
+      uid,
+      {
+        type: 'absence_enseignant',
+        titre: 'Synthèse mensuelle des absences d’enseignants',
+        message: `Mois ${mois} : ${t.absences} absence(s) d’enseignants, ${t.confirmees} confirmée(s), ${t.enAttente} en attente, ${t.remplacees} remplacée(s).`,
+        lien: `/absences-enseignants?synthese=${mois}`,
+      },
+      dedupKey,
+    );
+    emailUser(uid, {
+      subject: `Synthèse mensuelle des absences d’enseignants — ${mois}`,
+      heading: 'Absences des enseignants du mois',
+      message: `Voici la synthèse des absences d’enseignants de votre faculté pour ${mois} : ${t.absences} absence(s) (${t.seances} séance(s)), ${t.confirmees} confirmée(s), ${t.levees} levée(s), ${t.enAttente} en attente de décision, ${t.remplacees} remplacée(s) et ${t.rattrapees} rattrapée(s).`,
+      details: [
+        ...report.departements.map((d) => `${d.departement} : ${d.absences} absence(s), ${d.confirmees} confirmée(s), ${d.enAttente} en attente`),
+        ...report.enseignants.slice(0, 10).map((e) => `${e.enseignantNom} (${e.departement}) : ${e.absences} absence(s)`),
+      ],
+      actionLabel: 'Voir la synthèse',
+      actionPath: `/absences-enseignants?synthese=${mois}`,
+    });
+    sent += 1;
+  }
+  return sent;
+}
+
+/** AE-08 : au premier passage de chaque mois, la synthèse du mois écoulé part aux doyens. */
+export function startMonthlyReportLoop(intervalMs = 60 * 60_000): void {
+  const tick = () => {
+    sendMonthlyTeacherAbsenceReports(previousMonth(new Date())).catch((error) => {
+      console.warn('[absences] synthèse mensuelle impossible :', error instanceof Error ? error.message : error);
+    });
+  };
+  setTimeout(tick, 15_000);
+  setInterval(tick, intervalMs).unref();
 }

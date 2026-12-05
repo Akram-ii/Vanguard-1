@@ -5,6 +5,8 @@ import { mapGroup, mapModule, mapRoom, mapSession, supabase } from '../supabase.
 import { canManageDepartment } from '../rbac.js';
 import { HttpError, overlaps } from '../utils.js';
 import { writeAudit } from './audit.js';
+import { evaluateEmdConflicts, splitStudentsIntoRooms, type EmargementRoom } from '../emdRules.js';
+export { MAX_EMD_PER_DAY, evaluateEmdConflicts, splitStudentsIntoRooms, type EmargementRoom } from '../emdRules.js';
 import { notifyUser } from './notifications.js';
 import { emailUser, longDate } from './mailer.js';
 import { getAttributedRoomCodes, loadCalendarContext } from './settings.js';
@@ -67,78 +69,6 @@ async function loadDayContext(jour: string, semestre: string) {
     sessions: (sessionRows || []).map(mapSession),
     emds: (emdRows || []).map(mapEmd),
   };
-}
-
-function evaluateEmdConflicts(params: {
-  candidate: { id?: string; jour: string; creneau: TimeSlot; salles: string[]; surveillants: string[]; groupeIds: string[] };
-  sessions: Session[];
-  emds: Emd[];
-  names: Map<string, string>;
-  effectif: number;
-  capacite: number;
-  blockedReason: string | null;
-}): EmdConflict[] {
-  const { candidate, sessions, emds, names, effectif, capacite, blockedReason } = params;
-  const conflicts: EmdConflict[] = [];
-  if (blockedReason) conflicts.push({ type: 'calendrier', message: `${candidate.jour} — ${blockedReason}.` });
-  if (capacite < effectif) {
-    conflicts.push({
-      type: 'capacite',
-      message: `Capacité insuffisante : ${capacite} places pour ${effectif} étudiants. Ajoutez une salle.`,
-    });
-  }
-  const groupSet = new Set(candidate.groupeIds);
-  const slotSessions = sessions.filter((s) => overlaps(s.creneau, candidate.creneau));
-  const slotEmds = emds.filter((e) => e.id !== candidate.id && overlaps(e.creneau, candidate.creneau));
-
-  for (const uid of candidate.surveillants) {
-    const nom = names.get(uid) || uid;
-    const teaching = slotSessions.find((s) => s.enseignantId === uid);
-    if (teaching) {
-      conflicts.push({
-        type: 'surveillant',
-        message: `${nom} assure « ${teaching.moduleIntitule} » (${teaching.creneau.debut}–${teaching.creneau.fin}) à ce créneau.`,
-      });
-    }
-    const watching = slotEmds.find((e) => e.surveillants.includes(uid));
-    if (watching) {
-      conflicts.push({
-        type: 'surveillant',
-        message: `${nom} surveille déjà l’EMD « ${watching.moduleIntitule} » (${watching.creneau.debut}–${watching.creneau.fin}).`,
-      });
-    }
-  }
-  for (const code of candidate.salles) {
-    const busy = slotSessions.find((s) => s.salleCode === code);
-    if (busy) {
-      conflicts.push({
-        type: 'salle',
-        message: `Salle ${code} occupée par « ${busy.moduleIntitule} » (${busy.groupeLibelle}, ${busy.creneau.debut}–${busy.creneau.fin}).`,
-      });
-    }
-    const busyEmd = slotEmds.find((e) => e.salles.includes(code));
-    if (busyEmd) {
-      conflicts.push({
-        type: 'salle',
-        message: `Salle ${code} réservée pour l’EMD « ${busyEmd.moduleIntitule} » (${busyEmd.creneau.debut}–${busyEmd.creneau.fin}).`,
-      });
-    }
-  }
-  const sectionClass = slotSessions.find((s) => groupSet.has(s.groupeId));
-  if (sectionClass) {
-    conflicts.push({
-      type: 'section',
-      message: `La section a « ${sectionClass.moduleIntitule} » (${sectionClass.type}, ${sectionClass.creneau.debut}–${sectionClass.creneau.fin}) à ce créneau.`,
-    });
-  }
-  const sectionEmd = slotEmds.find((e) => e.groupeIds.some((g) => groupSet.has(g)));
-  if (sectionEmd) {
-    conflicts.push({
-      type: 'section',
-      message: `La section passe déjà l’EMD « ${sectionEmd.moduleIntitule} » (${sectionEmd.creneau.debut}–${sectionEmd.creneau.fin}).`,
-    });
-  }
-  return conflicts;
 }
 
 async function loadSectionGroups(sectionKey: string): Promise<Group[]> {
@@ -435,4 +365,34 @@ export async function publishEmds(semestre: string, actor: AuthUser): Promise<{ 
     metadata: { published: drafts.length, notified },
   });
   return { published: drafts.length, notified };
+}
+
+export async function getEmdEmargement(id: string, actor: AuthUser): Promise<{ emd: Emd; salles: EmargementRoom[] }> {
+  const emd = await getEmd(id);
+  const allowed =
+    (actor.role === 'N1' && actor.departement === emd.departement) ||
+    (actor.role === 'N2' && actor.faculte === emd.faculte) ||
+    actor.role === 'N3' ||
+    (actor.role === 'A2' && emd.surveillants.includes(actor.uid));
+  if (!allowed) throw new HttpError(403, 'Listes d’émargement réservées au département, à la faculté et aux surveillants de l’épreuve.');
+  const { data: groupRows, error } = await supabase
+    .from('groupes')
+    .select('*, groupe_etudiants(etudiant_id, etudiant_nom, ordre)')
+    .in('id', emd.groupeIds);
+  if (error) throw new HttpError(500, error.message);
+  const seen = new Set<string>();
+  const students: { id: string; nom: string; groupe: string }[] = [];
+  for (const row of groupRows || []) {
+    const group = mapGroup(row, Array.isArray(row.groupe_etudiants) ? (row.groupe_etudiants as Record<string, unknown>[]) : []);
+    for (const st of group.etudiants) {
+      if (seen.has(st.id)) continue;
+      seen.add(st.id);
+      students.push({ id: st.id, nom: st.nom, groupe: group.libelle || group.id });
+    }
+  }
+  const { data: roomRows, error: roomErr } = await supabase.from('salles').select('*').in('code', emd.salles);
+  if (roomErr) throw new HttpError(500, roomErr.message);
+  const capacities = new Map((roomRows || []).map(mapRoom).map((r) => [r.code, r.capacite]));
+  const rooms = emd.salles.map((code) => ({ code, capacite: capacities.get(code) || 0 }));
+  return { emd, salles: splitStudentsIntoRooms(students, rooms) };
 }

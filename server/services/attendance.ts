@@ -20,6 +20,7 @@ import {
   getSectionGroupIdsForGroup,
   getSession,
 } from './sessions.js';
+import { parseSubgroup, studentsOfSubgroup } from '../../shared/timetable.js';
 import { listDebtStudentsForSession } from './dettes.js';
 
 export interface RosterStudent {
@@ -34,14 +35,16 @@ export interface RosterStudent {
  * QR audience must remain the assigned group so students from sibling groups
  * cannot submit or be counted in the roll call.
  */
-async function getAttendanceGroup(session: Session): Promise<Group> {
+export async function getAttendanceGroup(session: Session): Promise<Group> {
   const group = await getGroup(session.groupeId);
   // RG-21 : les étudiants endettés qui suivent ce module avec ce groupe figurent sur la liste d'appel.
   const sectionGroupIds = session.type === 'CM' ? await getSectionGroupIdsForGroup(session.groupeId) : [];
   const debtors = await listDebtStudentsForSession(session, sectionGroupIds);
-  const known = new Set(group.etudiants.map((s) => s.id));
+  // E-11 : un TP de sous-groupe n'appelle que la moitié du groupe concernée.
+  const own = studentsOfSubgroup(group.etudiants, parseSubgroup(session.groupeLibelle));
+  const known = new Set(own.map((s) => s.id));
   const extra = debtors.filter((s) => !known.has(s.id));
-  return extra.length ? { ...group, etudiants: [...group.etudiants, ...extra] } : group;
+  return { ...group, etudiants: [...own, ...extra] };
 }
 
 /** RG-14 : l'appel est considéré ouvert dès que l'enseignant affiche la liste ou le QR. */

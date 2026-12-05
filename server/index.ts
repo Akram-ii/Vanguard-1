@@ -7,7 +7,7 @@ import swaggerUi from 'swagger-ui-express';
 import { openapi } from './openapi.js';
 import apiRouter from './routes/api.js';
 import { getLanIpv4Addresses } from './network.js';
-import { startAbsenceDetectionLoop } from './services/teacherAbsences.js';
+import { startAbsenceDetectionLoop, startMonthlyReportLoop } from './services/teacherAbsences.js';
 import { autoRemindCampaigns } from './services/voeuxDept.js';
 import {
   JUSTIFICATIONS_BUCKET,
@@ -92,6 +92,8 @@ if (fs.existsSync(dist)) {
 
 // RG-14 : détection automatique des absences enseignants (aucun appel 15 min après le début).
 startAbsenceDetectionLoop();
+// AE-08 : synthèse mensuelle des absences d'enseignants envoyée aux doyens (une fois par mois).
+startMonthlyReportLoop();
 // RG-17 : relance automatique des fiches de vœux deux jours avant la clôture (vérifiée toutes les heures).
 const remind = () => void autoRemindCampaigns().catch(() => undefined);
 setTimeout(remind, 10_000);

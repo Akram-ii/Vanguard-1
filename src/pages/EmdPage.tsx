@@ -27,6 +27,8 @@ import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
 import { TeacherRemindersDialog } from '../components/TeacherRemindersDialog';
 import SendIcon from '@mui/icons-material/Send';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import { createOfficialPdf, drawTable, pdfText } from '../utils/pdf';
 
 interface Catalog {
   modules: Module[];
@@ -134,6 +136,46 @@ export function EmdPage() {
       setError(err instanceof Error ? err.message : tr('Création impossible.'));
     } finally {
       setSaving(false);
+    }
+  }
+
+  // E-12 : listes d'émargement par salle (une page par salle, étudiants répartis par ordre alphabétique).
+  async function downloadEmargement(emd: Emd) {
+    try {
+      const data = await apiFetch<{ emd: Emd; salles: { salle: string; capacite: number; etudiants: { id: string; nom: string; groupe: string }[] }[] }>(
+        `/emds/${emd.id}/emargement`,
+      );
+      let doc: Awaited<ReturnType<typeof createOfficialPdf>> | null = null;
+      for (const [index, room] of data.salles.entries()) {
+        const subtitle = `${emd.jour} | ${emd.creneau.debut}-${emd.creneau.fin} | ${emd.sectionLabel} | salle ${room.salle} (${room.etudiants.length} / ${room.capacite} places)`;
+        if (!doc) {
+          doc = await createOfficialPdf({ code: 'E-12', title: `Liste d’émargement — ${emd.moduleIntitule}`, subtitle });
+        } else {
+          doc.pdf.addPage();
+          doc.pdf.setFont('helvetica', 'bold');
+          doc.pdf.setFontSize(13);
+          doc.pdf.text(pdfText(`Liste d’émargement — ${emd.moduleIntitule}`), doc.margin, 18);
+          doc.pdf.setFont('helvetica', 'normal');
+          doc.pdf.setFontSize(9.5);
+          doc.pdf.text(pdfText(subtitle), doc.margin, 24);
+        }
+        const { pdf, margin, width } = doc;
+        const usable = width - margin * 2;
+        const end = drawTable(pdf, {
+          x: margin,
+          y: index === 0 ? doc.y : 30,
+          widths: [10, usable - 10 - 30 - 25 - 40, 30, 25, 40],
+          header: ['N°', 'Étudiant', 'Groupe', 'N° copie', 'Signature'],
+          rows: room.etudiants.map((st, i) => [String(i + 1), st.nom, st.groupe, '', '']),
+          fontSize: 9,
+        });
+        pdf.setFontSize(9);
+        pdf.text(pdfText(`Surveillants : ${emd.surveillantsNoms.join(', ') || '-'}`), margin, Math.min(end + 10, pdf.internal.pageSize.getHeight() - 20));
+        pdf.text(pdfText('Présents : ______   Absents : ______   Signatures des surveillants :'), margin, Math.min(end + 18, pdf.internal.pageSize.getHeight() - 12));
+      }
+      doc?.pdf.save(`E-12_emargement_${emd.moduleIntitule.replace(/\s+/g, '_')}_${emd.jour}.pdf`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr('Téléchargement impossible.'));
     }
   }
 
@@ -386,15 +428,21 @@ export function EmdPage() {
             <ResponsiveList
               rows={emds}
               getKey={(e) => e.id}
-              actions={
-                isN1
-                  ? (emd) =>
-                      emd.statut !== 'annulee' ? (
-                        <Button size="small" color="error" onClick={() => void remove(emd)}>
-                          {tr(emd.statut === 'brouillon' ? 'Supprimer' : 'Annuler')}
-                        </Button>
-                      ) : null
-                  : undefined
+              actions={(emd) =>
+                emd.statut !== 'annulee' ? (
+                  <Stack direction="row" spacing={0.5}>
+                    {['N1', 'N2', 'N3', 'A2'].includes(role || '') && (
+                      <Button size="small" startIcon={<PictureAsPdfIcon />} onClick={() => void downloadEmargement(emd)}>
+                        {tr('Émargement')}
+                      </Button>
+                    )}
+                    {isN1 && (
+                      <Button size="small" color="error" onClick={() => void remove(emd)}>
+                        {tr(emd.statut === 'brouillon' ? 'Supprimer' : 'Annuler')}
+                      </Button>
+                    )}
+                  </Stack>
+                ) : null
               }
               columns={[
                 { key: 'module', label: tr('Module'), primary: true, render: (e) => e.moduleIntitule },

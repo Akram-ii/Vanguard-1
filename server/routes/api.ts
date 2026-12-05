@@ -105,6 +105,7 @@ import { advanceMemoire, createMemoire, listMemoires } from '../services/memoire
 import { deletePublication, importOrcidPublications, listPublications } from '../services/publications.js';
 import { updateModuleAttendanceSettings } from '../services/settings.js';
 import extensionsRouter from './extensions.js';
+import { getNotificationPreferences, saveNotificationPreferences } from '../services/notificationPreferences.js';
 
 const router = Router();
 const upload = multer({
@@ -619,6 +620,21 @@ router.get(
       versionId,
     );
     res.redirect(302, signedUrl);
+  }),
+);
+
+// N-04 : canaux choisis par l'utilisateur (application toujours ; e-mail et navigateur facultatifs).
+router.get(
+  '/notifications/preferences',
+  asyncHandler(async (req, res) => {
+    res.json(await getNotificationPreferences(req.user!.uid));
+  }),
+);
+
+router.put(
+  '/notifications/preferences',
+  asyncHandler(async (req, res) => {
+    res.json(await saveNotificationPreferences(req.user!.uid, req.body));
   }),
 );
 

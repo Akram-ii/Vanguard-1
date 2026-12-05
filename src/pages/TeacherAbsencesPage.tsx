@@ -24,6 +24,8 @@ import { StatCard } from '../components/charts';
 import { ResponsiveList } from '../components/ResponsiveList';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
+import { useSearchParams } from 'react-router-dom';
+import { MonthlyTeacherAbsenceReport } from '../components/MonthlyTeacherAbsenceReport';
 
 function today(): string {
   const d = new Date();
@@ -149,6 +151,7 @@ export function TeacherAbsencesPage() {
   const [declare, setDeclare] = useState({ dateDebut: today(), dateFin: today(), motif: '' });
   const isTeacher = role === 'A2';
   const isN1 = role === 'N1';
+  const [searchParams] = useSearchParams();
 
   const load = useCallback(async () => {
     try {
@@ -233,6 +236,10 @@ export function TeacherAbsencesPage() {
           <StatCard label={tr('Non justifiées')} value={totals.injust} />
           <StatCard label={tr('Remplacements')} value={totals.rempl} />
         </Box>
+      )}
+
+      {(role === 'N1' || role === 'N2' || role === 'N3') && (
+        <MonthlyTeacherAbsenceReport canSend={role === 'N2' || role === 'N3'} initialMonth={searchParams.get('synthese')} />
       )}
 
       {isTeacher && (

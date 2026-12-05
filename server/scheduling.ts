@@ -43,6 +43,23 @@ export function resolveSlotForDate(params: {
   const normale = grilles.normale;
   if (!normale) return { creneau, ramadan: false };
 
+  // E-11 : TP de 3 h sur deux créneaux consécutifs de la grille (sans enjamber la pause).
+  const double = normale.creneaux.findIndex(
+    (slot, i) => slot.debut === creneau.debut && normale.creneaux[i + 1]?.fin === creneau.fin,
+  );
+  if (double >= 0) {
+    const first = normale.creneaux[double];
+    const second = normale.creneaux[double + 1];
+    if (normale.pause && normale.pause.debut >= first.fin && normale.pause.debut < second.debut) {
+      throw new HttpError(422, `Un TP de 3 h ne peut pas enjamber la pause (${normale.pause.debut}–${normale.pause.fin}).`);
+    }
+    const ram = grilles.ramadan;
+    if (calendar.isRamadan(jour) && ram?.creneaux[double] && ram.creneaux[double + 1]) {
+      return { creneau: { debut: ram.creneaux[double].debut, fin: ram.creneaux[double + 1].fin }, ramadan: true };
+    }
+    return { creneau: { debut: first.debut, fin: second.fin }, ramadan: false };
+  }
+
   let index = normale.creneaux.findIndex(
     (slot) => slot.debut === creneau.debut && slot.fin === creneau.fin,
   );

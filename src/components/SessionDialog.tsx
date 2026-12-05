@@ -21,6 +21,7 @@ import {
   getSectionKey,
   getWeekdayFromIso,
   isStudyDayIso,
+  parseSubgroup,
   STUDY_WEEKDAYS,
   sundayOfIso,
 } from '../../shared/timetable';
@@ -88,7 +89,10 @@ export function SessionDialog({
   const [enseignantId, setEnseignantId] = useState('');
   const [salleCode, setSalleCode] = useState('A101');
 
-  const [recurrence, setRecurrence] = useState<'hebdomadaire' | 'ponctuelle'>('hebdomadaire');
+  const [recurrence, setRecurrence] = useState<'hebdomadaire' | 'ponctuelle' | 'quinzaine'>('hebdomadaire');
+  // E-11 : sous-groupe de TP (moitié A ou B du groupe) ; vide = tout le groupe.
+  const [sousGroupe, setSousGroupe] = useState<'' | 'A' | 'B'>('');
+  const isSeries = recurrence === 'hebdomadaire' || recurrence === 'quinzaine';
   const [studyWeekday, setStudyWeekday] = useState<number>(0);
   const [weekStartSunday, setWeekStartSunday] = useState<string>(
     defaultWeekStart || isoDate(studyWeekStart(new Date())),
@@ -109,6 +113,18 @@ export function SessionDialog({
       .catch(() => setContext(null));
   }, [open]);
   const gridSlots = context?.grilles.normale?.creneaux || [];
+  const gridPause = context?.grilles.normale?.pause || null;
+  // E-11 : un TP de 3 h occupe deux créneaux consécutifs, sans enjamber la pause.
+  const gridOptions = useMemo(() => {
+    const singles = gridSlots.map((slot, index) => ({ ...slot, index, double: false }));
+    if (type !== 'TP') return singles;
+    const doubles = gridSlots.slice(0, -1).flatMap((slot, index) => {
+      const next = gridSlots[index + 1];
+      const spansPause = gridPause && gridPause.debut >= slot.fin && gridPause.debut < next.debut;
+      return spansPause ? [] : [{ debut: slot.debut, fin: next.fin, index, double: true }];
+    });
+    return [...singles, ...doubles];
+  }, [gridSlots, gridPause, type]);
   const availableRooms = useMemo(() => {
     const rooms = catalog?.rooms || [];
     const allowed = context?.sallesAttribuees;
@@ -165,6 +181,7 @@ export function SessionDialog({
             setStudyWeekday(weekday <= 4 ? weekday : 0);
             setWeekStartSunday(sundayOfIso(editingSession.jour));
             setEditScope(editingSession.isWeekly ? 'series' : 'single');
+            setSousGroupe(parseSubgroup(editingSession.groupeLibelle) || '');
             return;
           }
 
@@ -195,6 +212,7 @@ export function SessionDialog({
           setDebut('08:30');
           setFin('10:00');
           setEditScope('series');
+          setSousGroupe('');
         })
         .catch((err) => setError(err instanceof Error ? err.message : tr('Catalogue indisponible.')))
         .finally(() => {
@@ -229,11 +247,11 @@ export function SessionDialog({
       }
       return jour;
     }
-    if (recurrence === 'hebdomadaire') {
+    if (isSeries) {
       return addDaysIsoShared(sundayOfIso(weekStartSunday), studyWeekday);
     }
     return jour;
-  }, [editingSession, editScope, studyWeekday, jour, recurrence, weekStartSunday]);
+  }, [editingSession, editScope, studyWeekday, jour, isSeries, weekStartSunday]);
 
   const studyDayInvalid = Boolean(effectiveJour && !isStudyDayIso(effectiveJour));
 
@@ -261,6 +279,7 @@ export function SessionDialog({
         recurrence: editingSession ? 'ponctuelle' : recurrence,
         weeks,
         scope: editingSession?.isWeekly ? editScope : 'single',
+        sousGroupe: type === 'TP' && sousGroupe ? sousGroupe : undefined,
       };
       if (editingSession) {
         const saved = await apiFetch<Session>(`/sessions/${editingSession.id}`, {
@@ -298,7 +317,7 @@ export function SessionDialog({
     if (weekday <= 4) {
       setStudyWeekday(weekday);
     }
-    if (recurrence === 'hebdomadaire' && !editingSession) {
+    if (isSeries && !editingSession) {
       setWeekStartSunday(sundayOfIso(suggestion.jour));
     }
     setDebut(suggestion.creneau.debut);
@@ -377,6 +396,9 @@ export function SessionDialog({
                 <ToggleButton value="hebdomadaire">
                   {tr('Hebdomadaire (tout le semestre)')}
                 </ToggleButton>
+                <ToggleButton value="quinzaine">
+                  {tr('Une semaine sur deux (A/B)')}
+                </ToggleButton>
                 <ToggleButton value="ponctuelle">
                   {tr('Ponctuelle (ajustement / date précise)')}
                 </ToggleButton>
@@ -452,6 +474,20 @@ export function SessionDialog({
               </TextField>
             )}
 
+            {type === 'TP' && (
+              <TextField
+                select
+                label={tr('Sous-groupe de TP')}
+                value={sousGroupe}
+                onChange={(event) => setSousGroupe(event.target.value as '' | 'A' | 'B')}
+                helperText={tr('Le groupe est partagé en deux moitiés (ordre de la liste).')}
+              >
+                <MenuItem value="">{tr('Tout le groupe')}</MenuItem>
+                <MenuItem value="A">{tr('Sous-groupe A')}</MenuItem>
+                <MenuItem value="B">{tr('Sous-groupe B')}</MenuItem>
+              </TextField>
+            )}
+
             <TextField
               select
               label={tr('Module')}
@@ -495,7 +531,7 @@ export function SessionDialog({
               ))}
             </TextField>
 
-            {(!editingSession && recurrence === 'hebdomadaire') ||
+            {(!editingSession && isSeries) ||
             (editingSession?.isWeekly && editScope === 'series') ? (
               <>
                 <TextField
@@ -548,7 +584,7 @@ export function SessionDialog({
               <TextField
                 select
                 label={tr('Créneau de la grille')}
-                value={gridSlots.find((s) => s.debut === debut && s.fin === fin) ? `${debut}-${fin}` : ''}
+                value={gridOptions.some((o) => o.debut === debut && o.fin === fin) ? `${debut}-${fin}` : ''}
                 onChange={(event) => {
                   const [d, f] = event.target.value.split('-');
                   setDebut(d);
@@ -557,9 +593,12 @@ export function SessionDialog({
                 helperText={tr('Pendant le Ramadan, la séance passe automatiquement sur le créneau de même rang.')}
                 sx={{ gridColumn: '1 / -1' }}
               >
-                {gridSlots.map((slot, index) => (
-                  <MenuItem key={slot.debut} value={`${slot.debut}-${slot.fin}`}>
-                    {tr('Créneau')} {index + 1} · {slot.debut}–{slot.fin}
+                {gridOptions.map((option) => (
+                  <MenuItem key={`${option.debut}-${option.fin}`} value={`${option.debut}-${option.fin}`}>
+                    {option.double
+                      ? `${tr('TP 3 h')} · ${tr('Créneaux')} ${option.index + 1}+${option.index + 2}`
+                      : `${tr('Créneau')} ${option.index + 1}`}{' '}
+                    · {option.debut}–{option.fin}
                   </MenuItem>
                 ))}
               </TextField>
@@ -612,8 +651,8 @@ export function SessionDialog({
                   ? tr('Enregistrement…')
                   : editingSession
                     ? tr('Enregistrer')
-                    : recurrence === 'hebdomadaire'
-                      ? `${tr('Créer le créneau')} (${weeks} ${tr('sem.')})`
+                    : isSeries
+                      ? `${tr('Créer le créneau')} (${recurrence === 'quinzaine' ? Math.ceil(weeks / 2) : weeks} ${tr('séance(s)')})`
                       : tr('Créer le brouillon')}
               </Button>
             </Stack>

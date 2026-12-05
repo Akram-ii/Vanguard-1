@@ -28,6 +28,9 @@ import { StatusChip } from '../components/StatusChip';
 import { ResponsiveList } from '../components/ResponsiveList';
 import { useRealtimeTableSync } from '../hooks/useRealtimeTableSync';
 import { useI18n } from '../i18n';
+import { buildChargeRecap } from '../utils/chargeRecap';
+import { createOfficialPdf, drawTable, pdfText } from '../utils/pdf';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 
 interface CampaignDetail {
   campagne: VoeuCampaignDept;
@@ -288,6 +291,55 @@ function AffectationPanel({
     }
   }
 
+  // V-08 : tableau récapitulatif des charges par enseignant et par matière (mêmes totaux que l'écran).
+  async function downloadChargesPdf() {
+    if (!overview) return;
+    try {
+      const recap = buildChargeRecap(overview.affectations, overview.charges);
+      const { pdf, y, margin, width } = await createOfficialPdf({
+        code: 'V-08',
+        title: 'Récapitulatif des charges d’enseignement',
+        subtitle: `${campagne.departement} | ${campagne.semestre} | affectation ${campagne.affectationStatut === 'validee' ? 'validée' : 'proposée'}`,
+        orientation: 'landscape',
+      });
+      const usable = width - margin * 2;
+      let end = drawTable(pdf, {
+        x: margin,
+        y,
+        widths: [usable * 0.3, usable * 0.14, usable * 0.14, usable * 0.14, usable * 0.14, usable * 0.14],
+        header: ['Enseignant', 'Grade', 'h / semaine', 'Heures de base', 'Référence', 'Complémentaires'],
+        rows: recap.map(({ charge: c }) => [
+          c.enseignantNom,
+          c.vacataire ? 'Vacataire' : c.grade || '-',
+          String(c.heuresHebdo),
+          String(c.heuresBase),
+          c.vacataire ? '-' : String(c.chargeReference),
+          c.surcharge ? `+${c.heuresComplementaires} h` : '-',
+        ]),
+      });
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
+      const total = recap.reduce((sum, r) => sum + r.charge.heuresHebdo, 0);
+      pdf.text(pdfText(`Total : ${Math.round(total * 100) / 100} h / semaine | unités non couvertes : ${overview.nonCouvertes}`), margin, end + 6);
+      pdf.addPage();
+      pdf.setFontSize(12);
+      pdf.text(pdfText('Détail par enseignant et par matière'), margin, 16);
+      end = drawTable(pdf, {
+        x: margin,
+        y: 22,
+        widths: [usable * 0.25, usable * 0.3, usable * 0.08, usable * 0.25, usable * 0.12],
+        header: ['Enseignant', 'Matière', 'Type', 'Sections / groupes', 'h / semaine'],
+        rows: recap.flatMap((r) => [
+          ...r.lignes.map((l, i) => [i === 0 ? r.charge.enseignantNom : '', l.moduleIntitule, l.type, l.cibles.join(', '), String(l.heuresHebdo)]),
+          ['', `Total ${r.charge.enseignantNom}`, '', '', String(r.totalLignes)],
+        ]),
+      });
+      pdf.save(`V-08_charges_${campagne.semestre}.pdf`);
+    } catch (err) {
+      setError(errorText(err, 'Téléchargement impossible.'));
+    }
+  }
+
   if (!overview) return error ? <Alert severity="error">{error}</Alert> : <CircularProgress />;
   if (!overview.affectations.length) return null;
 
@@ -303,7 +355,12 @@ function AffectationPanel({
                 {tr('Heures de base = heures × pondération du type. Au-delà de la charge de référence : heures complémentaires.')}
               </Typography>
             </Box>
-            <StatusChip value={campagne.affectationStatut} />
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Button variant="outlined" size="small" startIcon={<PictureAsPdfIcon />} onClick={() => void downloadChargesPdf()}>
+                {tr('Récapitulatif PDF')}
+              </Button>
+              <StatusChip value={campagne.affectationStatut} />
+            </Stack>
           </Stack>
           <ResponsiveList
             rows={overview.charges}

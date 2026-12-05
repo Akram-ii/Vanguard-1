@@ -153,3 +153,20 @@ test('endetté : aucun conflit pour un autre groupe ou un autre créneau', () =>
     0,
   );
 });
+
+test('E-11 : un TP de 3 h occupe deux créneaux consécutifs et suit la grille Ramadan', () => {
+  const calendar = buildCalendarContext(periodes);
+  const normal = resolveSlotForDate({ creneau: { debut: '08:30', fin: '11:45' }, jour: '2027-01-13', grilles, calendar });
+  assert.deepEqual(normal, { creneau: { debut: '08:30', fin: '11:45' }, ramadan: false });
+  const ramadan = resolveSlotForDate({ creneau: { debut: '08:30', fin: '11:45' }, jour: '2027-02-10', grilles, calendar });
+  assert.deepEqual(ramadan, { creneau: { debut: '08:30', fin: '10:40' }, ramadan: true });
+});
+
+test('E-11 : un TP de 3 h ne peut pas enjamber la pause', () => {
+  const calendar = buildCalendarContext(periodes);
+  const withPause = { ...grilles, normale: { ...grilles.normale, pause: { debut: '10:00', fin: '10:15' } } };
+  assert.throws(
+    () => resolveSlotForDate({ creneau: { debut: '08:30', fin: '11:45' }, jour: '2027-01-13', grilles: withPause, calendar }),
+    /pause/,
+  );
+});

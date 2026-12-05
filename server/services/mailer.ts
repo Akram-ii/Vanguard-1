@@ -1,4 +1,5 @@
 import { supabase } from '../supabase.js';
+import { getNotificationPreferences } from './notificationPreferences.js';
 
 /**
  * E-mails via EmailJS (https://www.emailjs.com) — utilisés quand une notification ne suffit pas :
@@ -104,6 +105,7 @@ export async function sendEmail(to: { email: string; nom?: string }, content: Ma
 /** E-mail à un utilisateur de l'application, sans jamais bloquer ni faire échouer l'action métier. */
 export function emailUser(uid: string, content: MailContent): void {
   void (async () => {
+    if (!(await getNotificationPreferences(uid)).email) return; // N-04 : e-mail désactivé par l'utilisateur
     const to = await recipientOf(uid);
     if (!to) return;
     await sendEmail(to, content);
@@ -113,6 +115,7 @@ export function emailUser(uid: string, content: MailContent): void {
 /** Variante attendue : indique si l'e-mail est parti (false si pas d'adresse ou EmailJS absent). */
 export async function emailUserNow(uid: string, content: MailContent): Promise<boolean> {
   try {
+    if (!(await getNotificationPreferences(uid)).email) return false; // N-04
     const to = await recipientOf(uid);
     if (!to) return false;
     return await sendEmail(to, content);

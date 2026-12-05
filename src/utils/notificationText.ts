@@ -197,6 +197,11 @@ const TEMPLATES: Template[] = [
     en: (g) => `No resource uploaded for: ${g[1]}.`,
     ar: (g) => `لم يُرفع أي مورد لـ: ${g[1]}.`,
   },
+  {
+    re: /^Mois (\S+) : (\d+) absence\(s\) d’enseignants, (\d+) confirmée\(s\), (\d+) en attente, (\d+) remplacée\(s\)\.$/,
+    en: (g) => `Month ${g[1]}: ${g[2]} teacher absence(s), ${g[3]} confirmed, ${g[4]} pending, ${g[5]} replaced.`,
+    ar: (g) => `شهر ${g[1]}: ${g[2]} غياب للأساتذة، ${g[3]} مؤكد، ${g[4]} قيد الانتظار، ${g[5]} مُعوَّض.`,
+  },
 ];
 
 export function translateNotificationMessage(message: string, lang: Lang): string {
@@ -213,6 +218,7 @@ export const NOTIFICATION_TITLES = [
   'Rappel : emploi du temps de la semaine',
   'Rappel : surveillances d’EMD',
   'Rappel : ressources à déposer',
+  'Synthèse mensuelle des absences d’enseignants',
   'Nouveau justificatif',
   'Justificatif accepté',
   'Justificatif refusé',

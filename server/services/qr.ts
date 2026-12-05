@@ -4,11 +4,11 @@ import type { Presence, PresenceValidation, Session } from '../../shared/types.j
 import { mapPresence, supabase } from '../supabase.js';
 import { HttpError, sessionEnd } from '../utils.js';
 import { buildPublicBaseUrl, getPreferredLanIpv4 } from '../network.js';
-import { markAttendanceOpened } from './attendance.js';
+import { getAttendanceGroup, markAttendanceOpened } from './attendance.js';
 import { writeAudit } from './audit.js';
 import { notifyUser } from './notifications.js';
 import { getQrTtlSeconds, issueSignedToken, verifySignedToken } from './qrToken.js';
-import { getGroup, getSession } from './sessions.js';
+import { getSession } from './sessions.js';
 
 const WINDOW_MINUTES = Number(process.env.QR_SCAN_WINDOW_MINUTES || 15);
 const ENFORCE_WINDOW = process.env.QR_ENFORCE_WINDOW === 'true';
@@ -96,7 +96,7 @@ export async function scanQr(
   if (session.appelClosAt) {
     throw new HttpError(409, 'L’appel est déjà clôturé pour cette séance.');
   }
-  const group = await getGroup(session.groupeId);
+  const group = await getAttendanceGroup(session);
   const inAudience = group.etudiants.some((student) => student.id === actor.uid);
   if (!inAudience) {
     throw new HttpError(403, 'Vous n’êtes pas inscrit au groupe de cette séance.');
@@ -216,7 +216,7 @@ export async function validateQrScan(params: {
   if (presence.mode !== 'qr' || presence.validation !== 'en_attente') {
     throw new HttpError(409, 'Ce scan a déjà été traité.');
   }
-  const group = await getGroup(session.groupeId);
+  const group = await getAttendanceGroup(session);
   const inAudience = group.etudiants.some((student) => student.id === etudiantId);
   if (!inAudience && decision === 'validee') {
     throw new HttpError(422, 'Cet étudiant n’appartient pas au groupe de cette séance.');

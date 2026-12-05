@@ -14,7 +14,8 @@ export const sessionInputSchema = z
       fin: z.string().regex(/^\d{2}:\d{2}$/, 'Heure de fin invalide.'),
     }),
     semestre: z.string().min(1),
-    recurrence: z.enum(['hebdomadaire', 'ponctuelle']).optional().default('ponctuelle'),
+    recurrence: z.enum(['hebdomadaire', 'ponctuelle', 'quinzaine']).optional().default('ponctuelle'),
+    sousGroupe: z.enum(['A', 'B']).optional(),
     weeks: z.number().int().min(1).max(24).optional().default(14),
     scope: z.enum(['single', 'series']).optional().default('single'),
   })

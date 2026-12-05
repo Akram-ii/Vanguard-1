@@ -66,6 +66,9 @@ import {
 import { downloadTimetableIcs } from '../utils/export';
 import { useI18n } from '../i18n';
 import { TeacherRemindersDialog } from '../components/TeacherRemindersDialog';
+import { TimetableImportDialog } from '../components/TimetableImportDialog';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import SendIcon from '@mui/icons-material/Send';
 
 async function buildTimetableTableHtml(
@@ -164,6 +167,7 @@ export function TimetablePage() {
   const canRemind = role === 'N1' && !delegation;
   const [remindOpen, setRemindOpen] = useState(false);
   const [publishedMessage, setPublishedMessage] = useState<string | null>(null);
+  const [importMode, setImportMode] = useState<'csv' | 'reconduct' | null>(null);
   const { lang, tr } = useI18n();
   const locale = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
   const { sessions, loading, error, refetch } = useSessions();
@@ -596,6 +600,12 @@ export function TimetablePage() {
                 >
                   {tr('Nouvelle séance')}
                 </Button>
+                <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => setImportMode('csv')}>
+                  {tr('Importer CSV')}
+                </Button>
+                <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => setImportMode('reconduct')}>
+                  {tr('Reconduire')}
+                </Button>
                 <Button variant="outlined" color="warning" startIcon={<RuleIcon />} onClick={() => setReportOpen(true)}>
                   {tr('Rapport de conflits')}
                 </Button>
@@ -896,6 +906,18 @@ export function TimetablePage() {
           publishedMessage={publishedMessage}
           onClose={() => setRemindOpen(false)}
           onSent={(message) => setSnackbar({ message, severity: 'success' })}
+        />
+      )}
+      {role === 'N1' && (
+        <TimetableImportDialog
+          open={Boolean(importMode)}
+          mode={importMode || 'csv'}
+          semestre={SEMESTER}
+          onClose={() => setImportMode(null)}
+          onImported={() => {
+            refetch();
+            void loadExtras();
+          }}
         />
       )}
       <ConflictReportDialog open={reportOpen} onClose={() => setReportOpen(false)} onPublish={() => void publish()} />

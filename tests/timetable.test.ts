@@ -9,7 +9,10 @@ import {
   getSectionKey,
   isStudyDayIso,
   nextStudyDayIso,
+  parseSubgroup,
   parseWeeklySessionId,
+  studentsOfSubgroup,
+  subgroupLabel,
 } from '../shared/timetable.js';
 
 const DEPT_INFO = 'Département Informatique';
@@ -213,4 +216,38 @@ test('evaluateSessionConflicts détecte les conflits enseignant, salle et groupe
     conflicts.map((c) => c.type).sort(),
     ['enseignant', 'groupe', 'salle'],
   );
+});
+
+test('E-11 : libellé et lecture du sous-groupe de TP', () => {
+  assert.equal(subgroupLabel('G1'), 'G1');
+  assert.equal(subgroupLabel('G1', 'A'), 'G1 · TP A');
+  assert.equal(parseSubgroup('G1 · TP B'), 'B');
+  assert.equal(parseSubgroup('G1'), undefined);
+});
+
+test('E-11 : les sous-groupes A et B se partagent le groupe dans l’ordre de la liste', () => {
+  const students = ['e1', 'e2', 'e3', 'e4', 'e5'];
+  assert.deepEqual(studentsOfSubgroup(students, 'A'), ['e1', 'e2', 'e3']);
+  assert.deepEqual(studentsOfSubgroup(students, 'B'), ['e4', 'e5']);
+  assert.deepEqual(studentsOfSubgroup(students), students);
+});
+
+test('E-11 : TP A et TP B du même groupe en parallèle, mais pas deux fois le même sous-groupe', () => {
+  const groupSectionMap = makeGroupMap([G1, G2, G4]);
+  const existing = [
+    makeSession({ id: 'S1', type: 'TP', groupeId: 'G1', groupeLibelle: 'G1 · TP A', enseignantId: 'ENS-1', salleCode: 'LAB-1' }),
+  ];
+  const candidate = {
+    type: 'TP' as const,
+    groupeId: 'G1',
+    enseignantId: 'ENS-2',
+    salleCode: 'LAB-2',
+    jour: '2026-12-06',
+    creneau: { debut: '08:30', fin: '10:00' },
+  };
+  assert.equal(evaluateSessionConflicts({ candidate: { ...candidate, sousGroupe: 'B' }, existing, groupSectionMap }).length, 0);
+  const same = evaluateSessionConflicts({ candidate: { ...candidate, sousGroupe: 'A' }, existing, groupSectionMap });
+  assert.ok(same.some((c) => c.type === 'groupe'));
+  const whole = evaluateSessionConflicts({ candidate, existing, groupSectionMap });
+  assert.ok(whole.some((c) => c.type === 'groupe'));
 });

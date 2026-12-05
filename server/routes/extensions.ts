@@ -38,11 +38,13 @@ import {
   updateModuleAttendanceSettings,
 } from '../services/settings.js';
 import { getConflictReport, movePublishedSession, replaceSessionTeacher } from '../services/sessions.js';
-import { cancelEmd, createEmd, deleteEmd, listEmds, publishEmds } from '../services/emd.js';
+import { cancelEmd, createEmd, deleteEmd, getEmdEmargement, listEmds, publishEmds } from '../services/emd.js';
 import {
   decideTeacherAbsence,
   declareTeacherAbsence,
   detectPresumedAbsences,
+  getMonthlyTeacherAbsenceReport,
+  sendMonthlyTeacherAbsenceReports,
   getTeacherAbsenceStats,
   listAvailableReplacements,
   listTeacherAbsences,
@@ -82,6 +84,7 @@ import {
 } from '../services/delegations.js';
 import { writeAudit } from '../services/audit.js';
 import { previewTeacherReminders, sendTeacherReminders } from '../services/teacherReminders.js';
+import { importTimetableCsv, listTimetableSemesters, reconductTimetable } from '../services/timetableImport.js';
 import { REMINDER_KINDS, type ReminderKind } from '../reminderContent.js';
 import { DELEGATION_SCOPES } from '../../shared/types.js';
 
@@ -252,6 +255,53 @@ router.post(
   }),
 );
 
+// E-14 : import CSV d'un EDT existant (rapport des conflits ligne par ligne).
+const timetableImportSchema = z.object({
+  semestre: z.string().min(1),
+  weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  semaines: z.number().int().min(1).max(24).optional(),
+});
+
+router.post(
+  '/timetable/import-csv',
+  sheetUpload.single('fichier'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new HttpError(422, 'Fichier CSV obligatoire.');
+    const meta = parse(timetableImportSchema, { ...req.body, semaines: req.body?.semaines ? Number(req.body.semaines) : undefined });
+    res.json(
+      await importTimetableCsv(actorOf(req), {
+        csv: req.file.buffer.toString('utf8'),
+        semestre: meta.semestre,
+        weekStart: meta.weekStart,
+        semaines: meta.semaines || 14,
+      }),
+    );
+  }),
+);
+
+// E-13 : reconduction de l'EDT d'un semestre précédent.
+router.get(
+  '/timetable/semesters',
+  asyncHandler(async (req, res) => {
+    res.json(await listTimetableSemesters(actorOf(req)));
+  }),
+);
+
+const reconductSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  semaines: z.number().int().min(1).max(24).optional(),
+});
+
+router.post(
+  '/timetable/reconduct',
+  asyncHandler(async (req, res) => {
+    const input = parse(reconductSchema, req.body);
+    res.json(await reconductTimetable(actorOf(req), { ...input, semaines: input.semaines || 14 }));
+  }),
+);
+
 router.get(
   '/timetable/conflicts',
   asyncHandler(async (req, res) => {
@@ -307,6 +357,13 @@ router.delete(
   }),
 );
 
+router.get(
+  '/emds/:id/emargement',
+  asyncHandler(async (req, res) => {
+    res.json(await getEmdEmargement(String(req.params.id), actorOf(req)));
+  }),
+);
+
 router.post(
   '/emds/:id/cancel',
   asyncHandler(async (req, res) => {
@@ -336,6 +393,26 @@ router.post(
   '/teacher-absences',
   asyncHandler(async (req, res) => {
     res.status(201).json(await declareTeacherAbsence(parse(teacherAbsenceDeclareSchema, req.body), actorOf(req)));
+  }),
+);
+
+router.get(
+  '/teacher-absences/monthly',
+  asyncHandler(async (req, res) => {
+    const mois = String(req.query.mois || '');
+    res.json(await getMonthlyTeacherAbsenceReport(actorOf(req), mois));
+  }),
+);
+
+// AE-08 : envoi immédiat de la synthèse d'un mois aux doyens (démo ; sinon automatique chaque mois).
+router.post(
+  '/teacher-absences/monthly/send',
+  asyncHandler(async (req, res) => {
+    const actor = actorOf(req);
+    if (actor.role !== 'N3' && actor.role !== 'N2') throw new HttpError(403, 'Envoi réservé à la faculté et au rectorat.');
+    const mois = String(req.body?.mois || '');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mois)) throw new HttpError(422, 'Mois invalide (format AAAA-MM).');
+    res.json({ envoyes: await sendMonthlyTeacherAbsenceReports(mois, actor.role === 'N2' ? actor.faculte || '' : undefined) });
   }),
 );
 

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { setBrowserChannelEnabled } from '../push';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -18,6 +19,7 @@ import { apiFetch } from '../api';
 import { translateNotificationMessage } from '../utils/notificationText';
 import { useI18n } from '../i18n';
 import { BrowserNotifSettings } from './BrowserNotifications';
+import { NotificationChannels } from './NotificationChannels';
 
 function timeAgo(value: string, lang: 'fr' | 'en' | 'ar'): string {
   const date = new Date(value);
@@ -42,6 +44,12 @@ function timeAgo(value: string, lang: 'fr' | 'en' | 'ar'): string {
 }
 
 export function NotificationBell() {
+  // N-04 : applique tout de suite le choix « navigateur » de l'utilisateur.
+  useEffect(() => {
+    apiFetch<{ push: boolean }>('/notifications/preferences')
+      .then((p) => setBrowserChannelEnabled(p.push))
+      .catch(() => undefined);
+  }, []);
   const { notifications, unread } = useNotifications();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
@@ -92,6 +100,7 @@ export function NotificationBell() {
           </Stack>
         </Box>
         <Divider />
+        <NotificationChannels />
         <BrowserNotifSettings />
         <Divider />
         {notifications.length === 0 ? (
