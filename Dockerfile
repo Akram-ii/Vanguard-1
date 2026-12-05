@@ -14,17 +14,17 @@ ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
 RUN npm run build
 
 FROM node:22-alpine AS runtime
+WORKDIR /app
 # NODE_ENV n'est pas forcé : le garde-fou de server/seed.ts reste piloté par .env.
-# NODE_ENV is not forced: the guard in server/seed.ts stays driven by .env.
 ENV PORT=4000
 # tsx exécute le serveur TypeScript : on garde les dépendances de build.
+# Fichiers en lecture seule pour l'utilisateur node, sauf server/ (clés VAPID générées au besoin).
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json package-lock.json tsconfig.json ./
-COPY server ./server
+COPY --chown=node:node server ./server
 COPY shared ./shared
 COPY supabase ./supabase
-RUN chown -R node:node /app
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
