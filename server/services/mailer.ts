@@ -1,6 +1,7 @@
 import { supabase } from '../supabase.js';
 import { getNotificationPreferences } from './notificationPreferences.js';
 import { renderMailDetails, type MailTable } from '../mailFormat.js';
+import { runInBackground } from '../background.js';
 
 export type { MailTable } from '../mailFormat.js';
 
@@ -110,12 +111,12 @@ export async function sendEmail(to: { email: string; nom?: string }, content: Ma
 
 /** E-mail à un utilisateur de l'application, sans jamais bloquer ni faire échouer l'action métier. */
 export function emailUser(uid: string, content: MailContent): void {
-  void (async () => {
+  runInBackground((async () => {
     if (!(await getNotificationPreferences(uid)).email) return; // N-04 : e-mail désactivé par l'utilisateur
     const to = await recipientOf(uid);
     if (!to) return;
     await sendEmail(to, content);
-  })().catch(() => undefined);
+  })());
 }
 
 /** Variante attendue : indique si l'e-mail est parti (false si pas d'adresse ou EmailJS absent). */

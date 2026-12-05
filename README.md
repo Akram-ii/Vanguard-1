@@ -68,6 +68,25 @@ npm run build        # Build Vite dans dist/
 npm run start        # Serveur de production Express + dist/
 ```
 
+### Variante Vercel
+
+`vercel.json` sert le frontend compilé (`dist/`) et envoie toutes les requêtes `/api/*` vers une
+fonction serverless (`api/index.ts`) qui exécute la même application Express (`server/app.ts`).
+Les autres chemins (`/emploi-du-temps`, `/emd`…) renvoient `index.html` : plus de 404 au
+rafraîchissement d’une page.
+
+1. Vercel → *Settings → Environment Variables* : recopier les variables du `.env`
+   (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`,
+   `QR_SECRET`, `EMAILJS_*`…), avec `APP_PUBLIC_URL=https://<votre-projet>.vercel.app` et
+   `CRON_SECRET` (chaîne aléatoire). Les `VITE_*` sont lues au build : redéployer après les avoir
+   changées.
+2. Redéployer.
+3. Tâches planifiées (détection des absences d’enseignants, synthèse mensuelle, relances de vœux) :
+   pas de minuterie en serverless, elles passent par `GET /api/cron/tick` (en-tête
+   `Authorization: Bearer <CRON_SECRET>`). Vercel Cron l’appelle une fois par jour (offre Hobby) ;
+   pour la détection des absences à la minute près, faire appeler cette adresse toutes les
+   5 minutes par un service externe (cron-job.org…) ou utiliser le déploiement Node/Docker.
+
 ---
 
 ## 2. Architecture et choix techniques
