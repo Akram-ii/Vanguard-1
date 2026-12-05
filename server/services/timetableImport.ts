@@ -1,11 +1,12 @@
 import type { AuthUser } from '../auth.js';
 import type { Session, SessionType } from '../../shared/types.js';
-import { parseWeeklySessionId, sundayOfIso } from '../../shared/timetable.js';
+import { sundayOfIso } from '../../shared/timetable.js';
 import { fetchAllRows, mapSession, supabase } from '../supabase.js';
 import { HttpError } from '../utils.js';
 import { parseTimetableCsv, resolveRowDate } from '../csvTimetable.js';
 import { createSession } from './sessions.js';
 import { writeAudit } from './audit.js';
+import { planReconduction } from '../reconductionPlan.js';
 
 /** Résultat ligne par ligne d'un import (E-14) ou d'une reconduction (E-13). */
 export interface TimetableImportLine {
@@ -100,7 +101,7 @@ export async function importTimetableCsv(
   const weekStart = sundayOfIso(params.weekStart);
   const lignes: TimetableImportLine[] = errors.map((e) => ({ ligne: e.ligne, libelle: '', statut: 'erreur', message: e.message, conflits: [] }));
   for (const row of rows) {
-    const libelle = `${row.module} ${row.type} — ${row.groupe} — ${row.jour} ${row.debut}`;
+    const libelle = `${row.module} ${row.type}${row.sousGroupe ? ` ${row.sousGroupe}` : ''} — ${row.groupe} — ${row.jour} ${row.debut}`;
     const moduleId = maps.module.get(norm(row.module));
     const groupeId = maps.groupe.get(norm(row.groupe));
     const enseignantId = maps.enseignant.get(norm(row.enseignant));
@@ -117,7 +118,9 @@ export async function importTimetableCsv(
       lignes.push({ ligne: row.ligne, libelle, statut: 'erreur', message: `Introuvable : ${unknown.join(', ')}.`, conflits: [] });
       continue;
     }
-    const weekly = row.recurrence ? row.recurrence.startsWith('hebdo') : date.weekly;
+    // « quinzaine » / « une semaine sur deux » (E-11) ; sinon hebdomadaire ou ponctuelle.
+    const fortnight = Boolean(row.recurrence && /quinz|sur deux|a\/b|fortnight/.test(row.recurrence));
+    const weekly = fortnight || (row.recurrence ? row.recurrence.startsWith('hebdo') : date.weekly);
     lignes.push(
       await tryCreate(actor, { ligne: row.ligne, libelle }, {
         moduleId: moduleId!,
@@ -128,8 +131,9 @@ export async function importTimetableCsv(
         jour: date.jour,
         creneau: { debut: row.debut, fin: row.fin },
         semestre: params.semestre,
-        recurrence: weekly ? 'hebdomadaire' : 'ponctuelle',
-        weeks: row.semaines || params.semaines,
+        recurrence: fortnight ? 'quinzaine' : weekly ? 'hebdomadaire' : 'ponctuelle',
+        weeks: row.semaines || (fortnight ? Math.ceil(params.semaines / 2) : params.semaines),
+        sousGroupe: row.sousGroupe,
       }),
     );
   }
@@ -176,25 +180,16 @@ export async function reconductTimetable(
       .range(from, to),
   );
   const sessions = rows.map((r) => mapSession(r as Record<string, unknown>));
-  // Une séance par série (la première) ; les séances ponctuelles ne sont pas reconduites.
-  const firstOfSeries = new Map<string, Session>();
-  for (const s of sessions) {
-    const parsed = parseWeeklySessionId(s.id);
-    if (!parsed) continue;
-    const current = firstOfSeries.get(parsed.seriesId);
-    if (!current || s.jour < current.jour) firstOfSeries.set(parsed.seriesId, s);
-  }
-  if (!firstOfSeries.size) throw new HttpError(404, `Aucune séance hebdomadaire à reconduire pour ${params.from}.`);
-  const weekStart = sundayOfIso(params.weekStart);
-  const templates = [...firstOfSeries.values()].sort((a, b) => (a.jour + a.creneau.debut).localeCompare(b.jour + b.creneau.debut));
+  // Une entrée par série, avec son format (hebdomadaire / une semaine sur deux, sous-groupe de TP, TP de 3 h).
+  const plan = planReconduction(sessions, params.weekStart, params.semaines);
+  if (!plan.length) throw new HttpError(404, `Aucune séance hebdomadaire à reconduire pour ${params.from}.`);
   const lignes: TimetableImportLine[] = [];
   let ligne = 0;
-  for (const s of templates) {
+  for (const item of plan) {
+    const s = item.source;
     ligne += 1;
-    const weekday = new Date(`${s.jour}T12:00:00Z`).getUTCDay();
-    const target = new Date(`${weekStart}T12:00:00Z`);
-    target.setUTCDate(target.getUTCDate() + weekday);
-    const libelle = `${s.moduleIntitule} ${s.type} — ${s.groupeLibelle || s.groupeId} — ${s.enseignantNom} — salle ${s.salleCode}`;
+    const format = item.recurrence === 'quinzaine' ? ' — une semaine sur deux' : '';
+    const libelle = `${s.moduleIntitule} ${s.type} — ${s.groupeLibelle || s.groupeId} — ${s.enseignantNom} — salle ${s.salleCode}${format}`;
     lignes.push(
       await tryCreate(actor, { ligne, libelle }, {
         moduleId: s.moduleId,
@@ -202,11 +197,12 @@ export async function reconductTimetable(
         groupeId: s.groupeId,
         enseignantId: s.enseignantId,
         salleCode: s.salleCode,
-        jour: target.toISOString().slice(0, 10),
+        jour: item.jour,
         creneau: s.creneau,
         semestre: params.to,
-        recurrence: 'hebdomadaire',
-        weeks: params.semaines,
+        recurrence: item.recurrence,
+        weeks: item.weeks,
+        sousGroupe: item.sousGroupe,
       }),
     );
   }

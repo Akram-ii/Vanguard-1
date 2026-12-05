@@ -169,6 +169,7 @@ export async function sendTeacherReminders(
         heading: mail.heading,
         message: mail.message,
         details: mail.details,
+        table: mail.table,
         actionLabel: mail.actionLabel,
         actionPath: mail.actionPath,
       })

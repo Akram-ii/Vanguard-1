@@ -596,6 +596,11 @@ export async function validateAffectation(id: string, actor: AuthUser): Promise<
       heading: 'Affectation des enseignements validée',
       message: `Votre charge hebdomadaire est de ${charge.heuresHebdo} h (${charge.heuresBase} h de base, référence ${charge.chargeReference} h)${charge.heuresComplementaires > 0 ? `, dont ${charge.heuresComplementaires} h complémentaires` : ''}.`,
       details: units.map((a) => `${a.moduleIntitule} — ${a.type} — ${a.cibleLibelle} (${a.heuresHebdo} h)`),
+      table: {
+        columns: ['Module', 'Type', 'Groupe / section', 'Heures / semaine'],
+        nowrap: [1, 3],
+        rows: units.map((a) => ({ cells: [a.moduleIntitule, a.type, a.cibleLibelle, `${a.heuresHebdo} h`] })),
+      },
       actionLabel: 'Voir ma charge',
       actionPath: '/voeux',
     });

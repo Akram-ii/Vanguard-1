@@ -35,9 +35,10 @@ interface ImportReport {
 }
 
 const CSV_TEMPLATE =
-  'module;type;groupe;enseignant;salle;jour;debut;fin;recurrence\n' +
-  'M2;TD;G1;Dr. Leila Mansouri;B201;lundi;08:00;09:30;hebdomadaire\n' +
-  'M1;CM;G1;Dr. Karim Haddad;AMPHI-1;mardi;09:40;11:10;hebdomadaire\n';
+  'module;type;groupe;enseignant;salle;jour;debut;fin;recurrence;sous_groupe\n' +
+  'M2;TD;G1;Dr. Leila Mansouri;B201;lundi;08:00;09:30;hebdomadaire;\n' +
+  'M1;CM;G1;Dr. Karim Haddad;AMPHI-1;mardi;09:40;11:10;hebdomadaire;\n' +
+  'M2;TP;G1;Dr. Leila Mansouri;LAB-1;mercredi;08:00;11:10;quinzaine;A\n';
 
 /** E-14 (import CSV) et E-13 (reconduction) : les séances créées passent par tous les contrôles. */
 export function TimetableImportDialog({

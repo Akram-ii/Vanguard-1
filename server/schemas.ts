@@ -15,7 +15,7 @@ export const sessionInputSchema = z
     }),
     semestre: z.string().min(1),
     recurrence: z.enum(['hebdomadaire', 'ponctuelle', 'quinzaine']).optional().default('ponctuelle'),
-    sousGroupe: z.enum(['A', 'B']).optional(),
+    sousGroupe: z.enum(['A', 'B', 'AB']).optional(),
     weeks: z.number().int().min(1).max(24).optional().default(14),
     scope: z.enum(['single', 'series']).optional().default('single'),
   })

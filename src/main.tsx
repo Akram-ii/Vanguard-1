@@ -8,9 +8,11 @@ import { AuthProvider } from './auth/AuthProvider';
 import { I18nProvider } from './i18n';
 import { theme } from './theme';
 import { registerServiceWorker } from './push';
+import { installDiagnostics } from './utils/diagnostics';
 
 // Service worker : notifications du navigateur, même onglet fermé.
 void registerServiceWorker();
+installDiagnostics();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

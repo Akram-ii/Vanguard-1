@@ -1,4 +1,5 @@
 import type { Emd, Session } from '../shared/types.js';
+import type { MailTable } from './mailFormat.js';
 
 /**
  * Contenu des relances envoyées par le chef de département aux enseignants (fonctions pures).
@@ -15,6 +16,8 @@ export interface ReminderMail {
   heading: string;
   message: string;
   details: string[];
+  /** Même contenu que `details`, en tableau pour l'e-mail. */
+  table: MailTable;
   actionLabel: string;
   actionPath: string;
   /** Texte court de la notification dans l'application. */
@@ -66,6 +69,21 @@ export function buildEdtReminders(params: {
           `${longDate(s.jour)}, ${s.creneau.debut}–${s.creneau.fin} — ${s.moduleIntitule} (${s.type}) — ${s.groupeLibelle || s.groupeId} — salle ${s.salleCode}` +
           (s.statut === 'annulee' ? ' — ANNULÉE' : s.statut === 'rattrapage' ? ' — rattrapage' : ''),
       ),
+      table: {
+        columns: ['Date', 'Horaire', 'Module', 'Groupe', 'Salle', 'Statut'],
+        nowrap: [1, 4],
+        rows: list.map((s) => ({
+          cells: [
+            longDate(s.jour),
+            `${s.creneau.debut}–${s.creneau.fin}`,
+            `${s.moduleIntitule} (${s.type})`,
+            s.groupeLibelle || s.groupeId,
+            s.salleCode,
+            s.statut === 'annulee' ? 'ANNULÉE' : s.statut === 'rattrapage' ? 'Rattrapage' : 'Prévue',
+          ],
+          tone: s.statut === 'annulee' ? ('cancelled' as const) : undefined,
+        })),
+      },
       actionLabel: 'Voir mon emploi du temps',
       actionPath: '/emploi-du-temps',
       notificationTitre: 'Rappel : emploi du temps de la semaine',
@@ -104,6 +122,13 @@ export function buildEmdReminders(params: {
       details: list.map(
         (e) => `${longDate(e.jour)}, ${e.creneau.debut}–${e.creneau.fin} — ${e.moduleIntitule} (${e.sectionLabel}) — salle(s) ${e.salles.join(', ')} — ${e.effectif} étudiants`,
       ),
+      table: {
+        columns: ['Date', 'Horaire', 'Épreuve', 'Section', 'Salle(s)', 'Effectif'],
+        nowrap: [1, 5],
+        rows: list.map((e) => ({
+          cells: [longDate(e.jour), `${e.creneau.debut}–${e.creneau.fin}`, e.moduleIntitule, e.sectionLabel, e.salles.join(', '), String(e.effectif)],
+        })),
+      },
       actionLabel: 'Voir le planning des EMD',
       actionPath: '/emd',
       notificationTitre: 'Rappel : surveillances d’EMD',
@@ -140,6 +165,7 @@ export function buildResourceReminders(params: {
       message:
         'Les étudiants des modules suivants n’ont encore aucun support (cours, TD, TP). Vous pouvez déposer vos fichiers en les glissant sur la page Ressources ; ils sont visibles immédiatement par les étudiants autorisés.',
       details: list.map(([id, intitule]) => `${id} — ${intitule}`),
+      table: { columns: ['Code', 'Module'], nowrap: [0], rows: list.map(([id, intitule]) => ({ cells: [id, intitule] })) },
       actionLabel: 'Déposer une ressource',
       actionPath: '/ressources',
       notificationTitre: 'Rappel : ressources à déposer',

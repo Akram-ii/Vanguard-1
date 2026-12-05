@@ -1,5 +1,8 @@
 import { supabase } from '../supabase.js';
 import { getNotificationPreferences } from './notificationPreferences.js';
+import { renderMailDetails, type MailTable } from '../mailFormat.js';
+
+export type { MailTable } from '../mailFormat.js';
 
 /**
  * E-mails via EmailJS (https://www.emailjs.com) — utilisés quand une notification ne suffit pas :
@@ -13,7 +16,8 @@ import { getNotificationPreferences } from './notificationPreferences.js';
  *   APP_PUBLIC_URL : base des liens « Ouvrir dans R2 Pédagogie ».
  * Dans EmailJS : Account → Security → cocher « Allow EmailJS API for non-browser applications ».
  * Le modèle (template) reçoit : to_email, to_name, subject, heading, message, details,
- * action_url, action_label, original_recipient. Voir docs/EMAIL.md.
+ * action_url, action_label, original_recipient. `details` est du HTML (tableau ou lignes séparées
+ * par <br>, texte échappé) : le modèle l'insère avec {{{details}}}. Voir docs/EMAIL.md.
  */
 
 const ENDPOINT = 'https://api.emailjs.com/api/v1.0/email/send';
@@ -26,6 +30,8 @@ export interface MailContent {
   message: string;
   /** Lignes de détail (date, lieu, épreuve…), une par ligne. */
   details?: string[];
+  /** Tableau (séances, surveillances…) affiché à la place des lignes de détail. */
+  table?: MailTable;
   actionLabel?: string;
   /** Chemin dans l'application, ex. « /emd ». */
   actionPath?: string;

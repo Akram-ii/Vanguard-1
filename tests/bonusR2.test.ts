@@ -113,3 +113,57 @@ test('V-08 : lignes par matière et type, total égal à la charge', () => {
   assert.deepEqual(recap.lignes.find((l) => l.type === 'TD')?.cibles, ['G1', 'G2']);
   assert.equal(recap.totalLignes, charge.heuresHebdo);
 });
+
+test('E-13 : la reconduction garde le format des séries (une semaine sur deux, semaine B, sous-groupe de TP, TP de 3 h)', async () => {
+  const { planReconduction } = await import('../server/reconductionPlan');
+  const s = (id: string, jour: string, extra: Record<string, unknown> = {}) =>
+    ({ id, jour, type: 'TD', groupeLibelle: 'G1', creneau: { debut: '08:00', fin: '09:30' }, ...extra }) as never;
+  // Semestre source : semaine 1 = dimanche 2026-09-06.
+  const plan = planReconduction(
+    [
+      s('SEANCE-W-WEEK-01', '2026-09-07'), s('SEANCE-W-WEEK-02', '2026-09-14'),
+      // TP 3 h, sous-groupe B, une semaine sur deux en semaine B (à partir de la semaine 2).
+      s('SEANCE-W-TPB-01', '2026-09-16', { type: 'TP', groupeLibelle: 'G1 · TP B', creneau: { debut: '08:00', fin: '11:10' } }),
+      s('SEANCE-W-TPB-02', '2026-09-30', { type: 'TP', groupeLibelle: 'G1 · TP B', creneau: { debut: '08:00', fin: '11:10' } }),
+      s('SEANCE-PONCTUELLE', '2026-09-08'),
+    ],
+    '2027-02-07',
+    14,
+  );
+  assert.equal(plan.length, 2, 'la séance ponctuelle n’est pas reconduite');
+  const weekly = plan.find((p) => p.source.id.includes('WEEK'))!;
+  assert.deepEqual([weekly.jour, weekly.recurrence, weekly.weeks, weekly.sousGroupe], ['2027-02-08', 'hebdomadaire', 14, undefined]);
+  const tp = plan.find((p) => p.source.id.includes('TPB'))!;
+  assert.deepEqual([tp.jour, tp.recurrence, tp.weeks, tp.sousGroupe], ['2027-02-17', 'quinzaine', 7, 'B']);
+  assert.equal(tp.source.creneau.fin, '11:10', 'le TP de 3 h garde ses deux créneaux');
+});
+
+test('E-14 : le CSV accepte « quinzaine » et la colonne sous_groupe (TP seulement)', async () => {
+  const { parseTimetableCsv } = await import('../server/csvTimetable');
+  const { rows, errors } = parseTimetableCsv(
+    'module;type;groupe;enseignant;salle;jour;debut;fin;recurrence;sous_groupe\n' +
+      'M2;TP;G1;Dr A;LAB-1;mercredi;08:00;11:10;quinzaine;A\n' +
+      'M2;TD;G1;Dr A;B201;lundi;08:00;09:30;hebdomadaire;B\n',
+  );
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].recurrence, rows[0].sousGroupe], ['quinzaine', 'A']);
+  assert.match(errors[0].message, /que les TP/);
+});
+
+test('E-11 : une alternance A/B (deux séries une semaine sur deux) est reconduite en A puis B, même créneau', async () => {
+  const { planReconduction } = await import('../server/reconductionPlan');
+  const tp = (id: string, jour: string, sub: 'A' | 'B') =>
+    ({ id, jour, type: 'TP', groupeLibelle: `G1 · TP ${sub}`, creneau: { debut: '08:00', fin: '11:10' } }) as never;
+  const plan = planReconduction(
+    [
+      tp('SEANCE-W-SA-00', '2026-09-09', 'A'), tp('SEANCE-W-SA-02', '2026-09-23', 'A'),
+      tp('SEANCE-W-SB-01', '2026-09-16', 'B'), tp('SEANCE-W-SB-03', '2026-09-30', 'B'),
+    ],
+    '2027-02-07',
+    14,
+  );
+  assert.deepEqual(
+    plan.map((p) => [p.sousGroupe, p.recurrence, p.jour, p.weeks]),
+    [['A', 'quinzaine', '2027-02-10', 7], ['B', 'quinzaine', '2027-02-17', 7]],
+  );
+});

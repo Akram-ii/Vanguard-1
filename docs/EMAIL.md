@@ -45,7 +45,10 @@ Dans EmailJS → *Email Templates* → *Create New Template* :
 | **Reply To** | (vide, ou l’adresse du département) |
 
 Contenu : cliquer sur **Edit Content → Code Editor**, coller le HTML ci-dessous, puis *Save*.
-`{{{details}}}` (triple accolade) garde les retours à la ligne ; le bloc `{{#original_recipient}}`
+`{{{details}}}` (triple accolade) insère le HTML préparé par le serveur : un **tableau** pour les
+listes (séances de la semaine, surveillances d’EMD, modules sans ressource, charge validée, EMD annulé —
+ligne annulée barrée, statut en rouge), sinon des lignes séparées par `<br>` ; tout texte issu des
+données est échappé côté serveur (`server/mailFormat.ts`). Le bloc `{{#original_recipient}}`
 n’apparaît qu’en mode test (`EMAIL_REDIRECT_TO`).
 
 ```html
@@ -81,7 +84,7 @@ n’apparaît qu’en mode test (`EMAIL_REDIRECT_TO`).
               <p style="font-size:15px;line-height:1.6;margin:0 0 16px;">{{message}}</p>
 
               {{#details}}
-              <div style="background:#F5F7F5;border-left:3px solid #007A2F;border-radius:4px;padding:12px 14px;margin:0 0 20px;font-size:14px;line-height:1.7;white-space:pre-line;color:#3D4A42;">{{{details}}}</div>
+              <div style="margin:0 0 20px;font-size:14px;line-height:1.7;color:#3D4A42;">{{{details}}}</div>
               {{/details}}
 
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;">
@@ -111,5 +114,5 @@ n’apparaît qu’en mode test (`EMAIL_REDIRECT_TO`).
 ```
 
 Variables envoyées par le serveur (`server/services/mailer.ts`) : `to_email`, `to_name`, `subject`,
-`heading`, `message`, `details` (une ligne par élément), `action_url`, `action_label`,
+`heading`, `message`, `details` (HTML : tableau ou lignes séparées par `<br>`), `action_url`, `action_label`,
 `original_recipient` (vide hors mode test).

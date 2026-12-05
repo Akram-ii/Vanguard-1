@@ -299,6 +299,16 @@ export async function cancelEmd(id: string, motif: string, actor: AuthUser): Pro
       heading: 'Une surveillance d’EMD est annulée',
       message: `L’épreuve que vous deviez surveiller est annulée.${motif ? ` Motif : ${motif}` : ''}`,
       details: [`${longDate(emd.jour)}, ${emd.creneau.debut}–${emd.creneau.fin} — ${emd.moduleIntitule} (${emd.sectionLabel}) — salle(s) ${emd.salles.join(', ')}`],
+      table: {
+        columns: ['Date', 'Horaire', 'Épreuve', 'Section', 'Salle(s)', 'Statut'],
+        nowrap: [1],
+        rows: [
+          {
+            cells: [longDate(emd.jour), `${emd.creneau.debut}–${emd.creneau.fin}`, emd.moduleIntitule, emd.sectionLabel, emd.salles.join(', '), 'ANNULÉE'],
+            tone: 'cancelled',
+          },
+        ],
+      },
       actionPath: '/emd',
     });
   }

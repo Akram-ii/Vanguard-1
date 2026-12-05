@@ -91,8 +91,10 @@ export function SessionDialog({
 
   const [recurrence, setRecurrence] = useState<'hebdomadaire' | 'ponctuelle' | 'quinzaine'>('hebdomadaire');
   // E-11 : sous-groupe de TP (moitié A ou B du groupe) ; vide = tout le groupe.
-  const [sousGroupe, setSousGroupe] = useState<'' | 'A' | 'B'>('');
+  const [sousGroupe, setSousGroupe] = useState<'' | 'A' | 'B' | 'AB'>('');
   const isSeries = recurrence === 'hebdomadaire' || recurrence === 'quinzaine';
+  // E-11 : alternance A/B (création d'une série de TP seulement).
+  const alternateAB = !editingSession && type === 'TP' && sousGroupe === 'AB';
   const [studyWeekday, setStudyWeekday] = useState<number>(0);
   const [weekStartSunday, setWeekStartSunday] = useState<string>(
     defaultWeekStart || isoDate(studyWeekStart(new Date())),
@@ -276,7 +278,8 @@ export function SessionDialog({
         jour: effectiveJour,
         creneau: { debut, fin },
         semestre: SEMESTER,
-        recurrence: editingSession ? 'ponctuelle' : recurrence,
+        // Alternance A/B : une séance chaque semaine pour l'enseignant (A puis B).
+        recurrence: editingSession ? 'ponctuelle' : alternateAB ? 'hebdomadaire' : recurrence,
         weeks,
         scope: editingSession?.isWeekly ? editScope : 'single',
         sousGroupe: type === 'TP' && sousGroupe ? sousGroupe : undefined,
@@ -391,7 +394,11 @@ export function SessionDialog({
                 size="small"
                 exclusive
                 value={recurrence}
-                onChange={(_e, val) => val && setRecurrence(val)}
+                onChange={(_e, val) => {
+                  if (!val) return;
+                  setRecurrence(val);
+                  if (val === 'ponctuelle' && sousGroupe === 'AB') setSousGroupe('');
+                }}
               >
                 <ToggleButton value="hebdomadaire">
                   {tr('Hebdomadaire (tout le semestre)')}
@@ -479,12 +486,19 @@ export function SessionDialog({
                 select
                 label={tr('Sous-groupe de TP')}
                 value={sousGroupe}
-                onChange={(event) => setSousGroupe(event.target.value as '' | 'A' | 'B')}
-                helperText={tr('Le groupe est partagé en deux moitiés (ordre de la liste).')}
+                onChange={(event) => setSousGroupe(event.target.value as '' | 'A' | 'B' | 'AB')}
+                helperText={
+                  alternateAB
+                    ? tr('L’enseignant a ce TP chaque semaine : sous-groupe A en semaine A, sous-groupe B en semaine B.')
+                    : tr('Le groupe est partagé en deux moitiés (ordre de la liste).')
+                }
               >
                 <MenuItem value="">{tr('Tout le groupe')}</MenuItem>
                 <MenuItem value="A">{tr('Sous-groupe A')}</MenuItem>
                 <MenuItem value="B">{tr('Sous-groupe B')}</MenuItem>
+                {!editingSession && recurrence !== 'ponctuelle' && (
+                  <MenuItem value="AB">{tr('Alterner A et B (une semaine sur deux chacun)')}</MenuItem>
+                )}
               </TextField>
             )}
 
@@ -652,7 +666,7 @@ export function SessionDialog({
                   : editingSession
                     ? tr('Enregistrer')
                     : isSeries
-                      ? `${tr('Créer le créneau')} (${recurrence === 'quinzaine' ? Math.ceil(weeks / 2) : weeks} ${tr('séance(s)')})`
+                      ? `${tr('Créer le créneau')} (${recurrence === 'quinzaine' && !alternateAB ? Math.ceil(weeks / 2) : weeks} ${tr('séance(s)')})`
                       : tr('Créer le brouillon')}
               </Button>
             </Stack>

@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
+import { readBuildInfo } from '../shared/buildInfo.js';
 import swaggerUi from 'swagger-ui-express';
 import { openapi } from './openapi.js';
 import apiRouter from './routes/api.js';
 import { getLanIpv4Addresses } from './network.js';
+import { createOriginChecker, createRateLimiter, rateLimitKey, securityHeaders } from './security.js';
 import { startAbsenceDetectionLoop, startMonthlyReportLoop } from './services/teacherAbsences.js';
 import { autoRemindCampaigns } from './services/voeuxDept.js';
 import {
@@ -16,6 +18,13 @@ import {
 } from './storage.js';
 
 const app = express();
+
+// Identifiant de build (provenance du code) sur chaque réponse.
+const buildId = readBuildInfo()?.i;
+app.use((_req, res, next) => {
+  if (buildId) res.setHeader('X-Build-Id', buildId);
+  next();
+});
 const port = Number(process.env.PORT || 4000);
 
 const configuredOrigins = (process.env.APP_ORIGIN || '')
@@ -23,34 +32,45 @@ const configuredOrigins = (process.env.APP_ORIGIN || '')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-function isLanOrLocalOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin);
-    const host = url.hostname;
-    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
-    if (host.startsWith('192.168.') || host.startsWith('10.')) return true;
-    const match172 = /^172\.(\d+)\./.exec(host);
-    if (match172) {
-      const second = Number(match172[1]);
-      if (second >= 16 && second <= 31) return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
+// Derrière un proxy (Docker, Nginx) : TRUST_PROXY=1 pour lire la vraie adresse IP du client.
+if (process.env.TRUST_PROXY) {
+  const value = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(value) ? Number(value) : value === 'true' ? true : value);
 }
+app.disable('x-powered-by');
 
+// En-têtes de sécurité : CSP, anti-clickjacking, nosniff, HSTS derrière HTTPS.
+app.use(securityHeaders({ hsts: true }));
+
+// CORS : le site lui-même, APP_ORIGIN, APP_PUBLIC_URL et le réseau local (APP_ALLOW_LAN=false pour le couper).
+const isAllowedOrigin = createOriginChecker({
+  allowed: configuredOrigins,
+  publicUrl: process.env.APP_PUBLIC_URL,
+  allowLan: process.env.APP_ALLOW_LAN !== 'false',
+});
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin) return callback(null, true);
-      if (configuredOrigins.includes(origin) || isLanOrLocalOrigin(origin)) {
-        return callback(null, true);
-      }
-      if (!configuredOrigins.length) return callback(null, true);
-      return callback(null, false);
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.header('origin');
+    callback(null, { origin: isAllowedOrigin(origin, req.headers.host), credentials: true });
+  }),
+);
+
+// Limitation des requêtes : par utilisateur connecté (empreinte du jeton), sinon par adresse IP.
+const minutes = (n: number) => n * 60_000;
+app.use('/api', createRateLimiter({ windowMs: minutes(5), max: Number(process.env.RATE_LIMIT_MAX || 1000) }));
+const writeLimiter = createRateLimiter({
+  windowMs: minutes(5),
+  max: Number(process.env.RATE_LIMIT_WRITE_MAX || 300),
+  key: (req) => 'w:' + rateLimitKey(req),
+});
+app.use('/api', (req, res, next) => (req.method === 'GET' || req.method === 'OPTIONS' ? next() : writeLimiter(req, res, next)));
+app.use(
+  '/api/qr/scan',
+  createRateLimiter({
+    windowMs: minutes(1),
+    max: 15,
+    key: (req) => 'qr:' + rateLimitKey(req),
+    message: 'Trop de scans en peu de temps. Réessayez dans une minute.',
   }),
 );
 app.use(express.json({ limit: '2mb' }));

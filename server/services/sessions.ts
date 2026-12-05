@@ -16,6 +16,7 @@ import {
   getSectionKey,
   isStudyDayIso,
   parseSubgroup,
+  studentsOfSubgroup,
   parseWeeklySessionId,
   subgroupLabel,
   type ConflictDetail,
@@ -61,8 +62,11 @@ export interface SessionInput {
   recurrence?: 'hebdomadaire' | 'ponctuelle' | 'quinzaine';
   weeks?: number;
   scope?: 'single' | 'series';
-  /** E-11 : sous-groupe de TP (A ou B). */
-  sousGroupe?: 'A' | 'B';
+  /**
+   * E-11 : sous-groupe de TP (A ou B). « AB » = alternance : même créneau chaque semaine pour
+   * l'enseignant, sous-groupe A les semaines paires de la série, B les autres (création seulement).
+   */
+  sousGroupe?: 'A' | 'B' | 'AB';
 }
 
 export type Conflict = ConflictDetail;
@@ -312,6 +316,24 @@ export async function listSessionsForActor(
     sessions = sessions.filter(
       (s) => s.type === 'CM' || studentGroupIds.has(s.groupeId),
     );
+    // E-11 : un TP de sous-groupe (A ou B, alternance A/B comprise) n'apparaît qu'à la moitié du groupe concernée.
+    const subgroupGroupIds = [...new Set(sessions.filter((s) => s.type === 'TP' && parseSubgroup(s.groupeLibelle)).map((s) => s.groupeId))];
+    if (subgroupGroupIds.length) {
+      const halves = new Map<string, Set<'A' | 'B'>>();
+      for (const gid of subgroupGroupIds) {
+        const group = await getGroup(gid).catch(() => null);
+        if (!group) continue;
+        const mine = new Set<'A' | 'B'>();
+        if (studentsOfSubgroup(group.etudiants, 'A').some((e) => e.id === actor.uid)) mine.add('A');
+        if (studentsOfSubgroup(group.etudiants, 'B').some((e) => e.id === actor.uid)) mine.add('B');
+        halves.set(gid, mine);
+      }
+      sessions = sessions.filter((s) => {
+        const sub = s.type === 'TP' ? parseSubgroup(s.groupeLibelle) : undefined;
+        const mine = sub ? halves.get(s.groupeId) : undefined;
+        return !sub || !mine || !mine.size || mine.has(sub);
+      });
+    }
     // RG-21 : séances suivies au titre d'un module en dette.
     const debtSessions = await listDebtSessionsForStudent(actor.uid, semestre);
     const known = new Set(sessions.map((s) => s.id));
@@ -824,9 +846,16 @@ export async function createSession(
   if (input.sousGroupe && input.type !== 'TP') {
     throw new HttpError(422, 'Les sous-groupes ne concernent que les TP.');
   }
+  // E-11 : alternance A/B — l'enseignant a la séance chaque semaine, chaque moitié du groupe une semaine sur deux.
+  const alternate = input.sousGroupe === 'AB';
+  if (alternate && input.recurrence === 'ponctuelle') {
+    throw new HttpError(422, 'L’alternance A/B concerne une série de séances, pas une séance ponctuelle.');
+  }
   // E-11 : « quinzaine » = une semaine sur deux (semaine A si la date de départ est en semaine A, sinon B).
-  const isFortnight = input.recurrence === 'quinzaine';
-  const isWeekly = input.recurrence === 'hebdomadaire' || isFortnight;
+  const isFortnight = input.recurrence === 'quinzaine' && !alternate;
+  const isWeekly = input.recurrence === 'hebdomadaire' || input.recurrence === 'quinzaine' || alternate;
+  const subgroupOfWeek = (weekIndex: number): 'A' | 'B' | undefined =>
+    alternate ? (weekIndex % 2 === 0 ? 'A' : 'B') : (input.sousGroupe as 'A' | 'B' | undefined);
   const stepDays = isFortnight ? 14 : 7;
   const weeksCount = isWeekly
     ? Math.max(1, Math.min(24, input.weeks || (isFortnight ? Math.ceil(DEFAULT_SEMESTER_WEEKS / 2) : DEFAULT_SEMESTER_WEEKS)))
@@ -849,11 +878,11 @@ export async function createSession(
   });
 
   const allConflicts: Conflict[] = [...placement.conflicts];
-  for (const { jour: date, creneau } of dates) {
+  for (const { jour: date, creneau, weekIndex } of dates) {
     const candidate = {
       type: input.type,
       groupeId: resolved.group.id,
-      sousGroupe: input.sousGroupe,
+      sousGroupe: subgroupOfWeek(weekIndex),
       enseignantId: input.enseignantId,
       salleCode: room.code,
       jour: date,
@@ -892,8 +921,12 @@ export async function createSession(
 
   const now = new Date().toISOString();
   const seriesId = isWeekly ? randomUUID() : undefined;
+  // Alternance : deux séries distinctes (A et B), chacune une semaine sur deux.
+  const seriesB = alternate ? randomUUID() : undefined;
   const sessions: Session[] = dates.map(({ jour, creneau, weekIndex }) => ({
-    id: seriesId ? buildWeeklySessionId(seriesId, weekIndex) : `SEANCE-${randomUUID()}`,
+    id: seriesId
+      ? buildWeeklySessionId(seriesB && subgroupOfWeek(weekIndex) === 'B' ? seriesB : seriesId, weekIndex)
+      : `SEANCE-${randomUUID()}`,
     moduleId: module.id,
     type: input.type,
     groupeId: resolved.group.id,
@@ -906,7 +939,7 @@ export async function createSession(
     departement: module.departement,
     faculte: module.faculte,
     moduleIntitule: module.intitule,
-    groupeLibelle: subgroupLabel(resolved.displayGroupLabel, input.sousGroupe),
+    groupeLibelle: subgroupLabel(resolved.displayGroupLabel, subgroupOfWeek(weekIndex)),
     enseignantNom: teacher.nom || 'Enseignant',
     salleLibelle: `${room.code} — ${room.batiment}`,
     createdAt: now,
@@ -926,7 +959,7 @@ export async function createSession(
       sectionKey: resolved.sectionKey,
       jour: input.jour,
       creneau: input.creneau,
-      recurrence: isFortnight ? 'quinzaine' : isWeekly ? 'hebdomadaire' : 'ponctuelle',
+      recurrence: alternate ? 'alternance_AB' : isFortnight ? 'quinzaine' : isWeekly ? 'hebdomadaire' : 'ponctuelle',
       weeks: weeksCount,
       sousGroupe: input.sousGroupe || null,
       seriesId,
@@ -1030,6 +1063,7 @@ export async function updateDraftSession(
     excludeIds,
   });
   // E-11 : le sous-groupe est conservé à la modification (ou changé s'il est fourni).
+  if (input.sousGroupe === 'AB') throw new HttpError(422, 'L’alternance A/B se choisit à la création de la série.');
   const sousGroupe = input.type === 'TP' ? input.sousGroupe || parseSubgroup(existing.groupeLibelle) : undefined;
   const allConflicts: Conflict[] = [...placement.conflicts];
   for (const item of plannedDates) {

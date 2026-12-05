@@ -3,7 +3,8 @@
  * En-têtes reconnus (ordre libre, séparateur « ; » ou « , ») :
  *   module | matiere | module_id ; type ; groupe | groupe_id | section ; enseignant | enseignant_id ;
  *   salle | salle_code ; jour (AAAA-MM-JJ ou dimanche…jeudi) ; debut | heure_debut ; fin | heure_fin ;
- *   recurrence (hebdomadaire | ponctuelle, facultatif) ; semaines (facultatif)
+ *   recurrence (hebdomadaire | quinzaine | ponctuelle, facultatif) ; semaines (facultatif) ;
+ *   sous_groupe (A | B, TP seulement, facultatif)
  */
 
 export interface CsvTimetableRow {
@@ -18,6 +19,8 @@ export interface CsvTimetableRow {
   fin: string;
   recurrence?: string;
   semaines?: number;
+  /** E-11 : sous-groupe de TP (A ou B). */
+  sousGroupe?: 'A' | 'B';
 }
 
 const ALIASES: Record<keyof Omit<CsvTimetableRow, 'ligne'>, string[]> = {
@@ -31,6 +34,7 @@ const ALIASES: Record<keyof Omit<CsvTimetableRow, 'ligne'>, string[]> = {
   fin: ['fin', 'heure_fin', 'a'],
   recurrence: ['recurrence', 'repetition'],
   semaines: ['semaines', 'nb_semaines', 'weeks'],
+  sousGroupe: ['sous_groupe', 'sousgroupe', 'demi_groupe'],
 };
 
 const normalizeHeader = (value: string) =>
@@ -98,10 +102,13 @@ export function parseTimetableCsv(text: string): { rows: CsvTimetableRow[]; erro
       fin: normalizeTime(get('fin')),
       recurrence: get('recurrence').toLowerCase() || undefined,
       semaines: Number(get('semaines')) || undefined,
+      sousGroupe: (get('sousGroupe').replace(/^tp\s*/i, '').toUpperCase() || undefined) as CsvTimetableRow['sousGroupe'],
     };
     const empty = required.filter((k) => !String(row[k as keyof CsvTimetableRow] ?? '').trim());
     if (empty.length) errors.push({ ligne: row.ligne, message: `Champs vides : ${empty.join(', ')}.` });
     else if (!['CM', 'TD', 'TP'].includes(row.type)) errors.push({ ligne: row.ligne, message: `Type « ${row.type} » inconnu (CM, TD ou TP).` });
+    else if (row.sousGroupe && !['A', 'B'].includes(row.sousGroupe)) errors.push({ ligne: row.ligne, message: `Sous-groupe « ${row.sousGroupe} » inconnu (A ou B).` });
+    else if (row.sousGroupe && row.type !== 'TP') errors.push({ ligne: row.ligne, message: 'Les sous-groupes ne concernent que les TP.' });
     else if (!/^\d{2}:\d{2}$/.test(row.debut) || !/^\d{2}:\d{2}$/.test(row.fin)) errors.push({ ligne: row.ligne, message: 'Heure invalide (HH:MM).' });
     else rows.push(row);
   }

@@ -139,3 +139,7 @@ régularisation, déclaration à venir), 3 campagnes de vœux (ouverte, à moiti
 - **Journal d’audit horodaté** (`GET /api/audit-logs`, vue `/audit` pour N1/N2/N3).
 - **Résilience** : Bascule de panne simulée R13 / PROGRES avec mode dégradé explicite.
 - **Multilingue** : Français (obligatoire) + Anglais + Arabe (RTL).
+- **Sécurité HTTP** (`server/security.ts`) :
+  - en-têtes sur chaque réponse : Content-Security-Policy (aucun script externe), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` (caméra réservée au site), HSTS derrière HTTPS ;
+  - limitation des requêtes, comptée par utilisateur connecté (empreinte du jeton) sinon par IP, pour ne pas bloquer un amphi derrière une même adresse : 1000 requêtes / 5 min, 300 écritures / 5 min, 15 scans QR / min (`RATE_LIMIT_MAX`, `RATE_LIMIT_WRITE_MAX`), réponse 429 avec `Retry-After` ;
+  - CORS en liste blanche, même si `APP_ORIGIN` est vide : le site lui-même, `APP_ORIGIN`, `APP_PUBLIC_URL` et le réseau local (`APP_ALLOW_LAN=false` en production) ; `TRUST_PROXY=1` derrière Docker ou Nginx.
